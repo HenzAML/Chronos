@@ -13,7 +13,7 @@ Capstone project for Aung Moe Lin (ID: 66130500803), KMUTT School of IT.
 |---|---|
 | Frontend | React + TypeScript |
 | Backend | Python Flask (REST API) |
-| Database | PostgreSQL (local for dev, self-hosted on Hetzner VPS for prod) |
+| Database | PostgreSQL on Supabase (since 2026-11-16), reached through `DATABASE_URL` only; tests use local Docker Postgres. Row level security is on for every table so the Supabase Data API cannot reach them |
 | Solver | Google OR-Tools CP-SAT |
 
 ## Core Algorithm
@@ -141,7 +141,7 @@ S1 on a block: broken if any hour of the block is at 12:00 or later; charged onc
 |---|---|
 | Add room equipment availability as a soft constraint | Adopted, **with an `is_essential` flag**: essential → hard H6, preferred → soft S3 (per-item penalty) |
 | Room suitability for group settings / meetings / seminars | Adopted as **multi-label capability flags** on `Room`, matched against `Course.session_type` → soft S4 |
-| "Supabase is fine" | Supervisor is indifferent to the DB choice. **Not using Supabase.** Local Postgres for dev, self-hosted Postgres on the Hetzner VPS for prod |
+| "Supabase is fine" | Supervisor is indifferent to the DB choice. ~~Not using Supabase~~ — changed 2026-11-16: Supabase hosts the database (plain Postgres connection, no Supabase client libraries) |
 | Show end-to-end scheduling flow; login not needed yet | **Auth deferred.** `User` model, `/auth/*`, and login page are out of v1. v1 = full CRUD → Generate → Timetable |
 
 ### v1 scope (the end-to-end demo)

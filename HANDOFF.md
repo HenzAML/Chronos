@@ -127,7 +127,10 @@ E2E_BROWSER=msedge npm run test:e2e               # PowerShell: $env:E2E_BROWSER
 - Git Bash heredocs with mixed quotes or backticks fail to parse. Write files with the
   Write tool, or put patch scripts in a file and run them.
 - Dev servers started by a session die when the session ends; restart them.
-- The dev database currently holds the `--conflict` seed.
+- `.env` points at Supabase (session pooler) since 2026-11-16; it holds the `--conflict` seed.
+  The local Docker line is kept in `.env` as a comment. Tests always use local Docker Postgres.
+- A migration that adds a table must also enable row level security on it (see
+  `b2d3f4a5c6e7_enable_row_level_security.py`), or Supabase's Data API exposes it.
 
 ## Known issues and gaps
 
