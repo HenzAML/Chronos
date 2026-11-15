@@ -1,4 +1,4 @@
-# Chronos — session handoff (2026-11-15)
+# Chronos — session handoff (2026-11-16)
 
 Context for the next Claude session. Read this first, then `CHRONOS_CONTEXT.md` (project
 reference, kept up to date) and `docs/superpowers/specs/2026-11-14-partial-schedules-design.md`
@@ -8,7 +8,7 @@ reference, kept up to date) and `docs/superpowers/specs/2026-11-14-partial-sched
 
 University timetabling capstone (KMUTT SIT, CSC499, CS D-Day 2026). One developer.
 Flask 3 + SQLAlchemy 2 + Alembic + PostgreSQL backend, Google OR-Tools CP-SAT solver,
-React 19 + TypeScript + Vite frontend. No login yet.
+React 19 + TypeScript + Vite frontend. No login yet. Database hosted on Supabase.
 
 ## The user's goal
 
@@ -28,7 +28,12 @@ conflicting classes out, and says specifically why each was left out and what to
 - AI-written suggestions via OpenRouter: later, built on the stored reasons.
 - Login: last phase.
 - Setup must work on Windows, macOS and Linux. `.env` holds only `DATABASE_URL`.
-- Postgres runs in Docker (`docker-compose.yml`).
+- Database: Supabase (decided 2026-11-16, replaces the earlier "not using Supabase"). Used as
+  plain Postgres through `DATABASE_URL`; no Supabase client libraries. Docker Postgres
+  (`docker-compose.yml`) stays for the tests and as a local fallback.
+- Hosting: the user asked about Vercel. Advice given: Vercel for the frontend (static Vite
+  build, one rewrite of `/api/*` to the backend); the Flask + OR-Tools backend on a normal
+  server (Hetzner VPS, Render or Railway). The user has NOT yet picked the backend host.
 - Commit on `main`, do not push.
 - Design: follow the real poster in `CSC499 - Capstone/Chronos Design/`, "playful like the
   poster" (gradients, wave, big mascot, yellow sparks). Mascot SVG = trace of the JPG with
@@ -45,6 +50,10 @@ conflicting classes out, and says specifically why each was left out and what to
 | `b26cb8d` | Browser tests for Rooms, Instructors, Constraints, failure screens; 2 bug fixes |
 | `bf6f8d4` | First restyle (indigo, from an early poster) — superseded |
 | `43587ac` | Restyle after the real poster; traced SVG logos |
+| `bf93179` | Capstone documents, posters and design assets (`CSC499 - Capstone/`) — made by the user |
+| `78714d1` | Tests always use local Postgres; Supabase example in `.env.example` |
+| `91a453a` | Verified what-if fixes: `whatif.py`, suggestions endpoint, "Find fixes" button, tests (built by a subagent) |
+| `0cacdcb` | Row level security migration for Supabase; docs |
 
 ### Solver (`backend/app/solver/`)
 
@@ -79,6 +88,26 @@ conflicting classes out, and says specifically why each was left out and what to
 - `backend/scripts/seed.py --reset [--tight | --conflict]`. `--conflict` adds ten `DEMO9xx`
   courses that cannot all fit, one per reason type: 86 of 93 classes placed, 7 left out.
 - `backend/scripts/generate.py` — solve from the command line and print reasons.
+- `POST /api/schedules/<id>/suggestions` returns a bare JSON list:
+  `{course_id, course_code, class_index, kind, message, placed}`; kinds `shorten`,
+  `widen_availability`, `room_like`, `new_room`, `none`. `[]` when nothing is left out, JSON
+  404 for an unknown schedule.
+
+### Supabase (2026-11-16)
+
+- Project ref `fxuobrooxcfgxssshxwl`, region ap-southeast-1, Postgres 17. `.env` uses the
+  session pooler URI (port 5432, works on IPv4). The password is only in `.env` (git-ignored).
+- The database was empty; migrations and the `--conflict` seed were run on it. A generate
+  from the command line gives 86 of 93 placed, same as local, in about 1.2 s.
+- Supabase had granted its public `anon` and `authenticated` roles full access to all 12
+  tables (its Data API). Migration `b2d3f4a5c6e7_enable_row_level_security.py` enables row
+  level security on every table in `public`. Verified: `anon` sees 0 courses, the app (table
+  owner, bypasses it) sees 90. Harmless on plain Postgres.
+- `backend/tests/conftest.py` no longer derives the test database from `DATABASE_URL`; it is
+  always `chronos_test` on local Docker (or `TEST_DATABASE_URL`). Before this, `pytest` would
+  have created and wiped a database on Supabase.
+- The Supabase agent skill is installed (`supabase`, `supabase-postgres-best-practices`).
+  The claude.ai Supabase connector is not authorized; it was not needed.
 
 ### Website (`frontend/src/`)
 
@@ -108,7 +137,8 @@ conflicting classes out, and says specifically why each was left out and what to
 ## How to run
 
 ```bash
-docker compose up -d                              # Postgres on localhost:5432
+docker compose up -d                              # local Postgres: needed for tests only
+# .env: DATABASE_URL = Supabase session pooler URI (or the local line, kept as a comment)
 # backend/   (Windows: .venv/Scripts/python, else .venv/bin/python)
 PY -m flask --app wsgi db upgrade
 PY scripts/seed.py --reset --conflict             # or --tight, or nothing
@@ -129,6 +159,10 @@ E2E_BROWSER=msedge npm run test:e2e               # PowerShell: $env:E2E_BROWSER
 - Dev servers started by a session die when the session ends; restart them.
 - `.env` points at Supabase (session pooler) since 2026-11-16; it holds the `--conflict` seed.
   The local Docker line is kept in `.env` as a comment. Tests always use local Docker Postgres.
+  The local `chronos` database does not have migration `b2d3f4a5c6e7` yet: run `db upgrade`
+  after switching back.
+- The first `flask db upgrade` against Supabase failed with a misleading "No such command
+  'db'" (the app failed to load); the retry worked. Cause not found. Retry once.
 - A migration that adds a table must also enable row level security on it (see
   `b2d3f4a5c6e7_enable_row_level_security.py`), or Supabase's Data API exposes it.
 
@@ -144,14 +178,24 @@ E2E_BROWSER=msedge npm run test:e2e               # PowerShell: $env:E2E_BROWSER
 - No frontend unit tests. One old lint warning in `frontend/src/pages/Timetable.tsx` (setState
   in an effect).
 - `docs/research/README.md` is stale.
-- `CSC499 - Capstone/` (personal documents, posters, logos) and `__MACOSX/` sit in the repo
-  folder untracked. Left out of git on purpose; the user has not said whether to ignore them.
+- "Find fixes": takes 12-20 s on the `--conflict` seed; each re-solve is capped at 3 s, so it
+  can miss a real fix (never reports a false one). It compares against the stored schedule
+  using current data, so regenerate after editing data. Nobody has looked at the button or
+  the fix list in a browser (Playwright assertions only). Not tested: its error display,
+  stale data, the `time_limit` and `no_instructor` codes (always "no single change").
+- The website was not started or clicked through against Supabase; only the command-line
+  generate was run. `pytest` and the browser tests were not rerun after `78714d1` and
+  `0cacdcb` (last full run: 36 backend, 13 browser, by the subagent at `91a453a`).
+- No deployment exists yet: no Vercel project, no backend host, no production config.
+- `CSC499 - Capstone/` (personal documents, posters, logos) was committed by the user in
+  `bf93179`. If it holds personal documents, check with the user before any push.
   The traced SVG originals live only there: `Chronos Design/Chronos Typography Logo.svg` and
   `Chronos Mascot Logo.svg`.
 
-## Plan: what comes next (not started; wait for the user)
+## Plan: what comes next (wait for the user)
 
-1. User reviews the website by hand and sends a round of fixes.
+1. User reviews the website by hand (now including "Find fixes") and sends a round of fixes.
+   Open question to the user: which backend host to pair with Vercel. Then deploy.
 2. ~~Verified what-if suggestions ("Find fixes")~~ — done 2026-11-15, see `whatif.py` above.
 3. AI-written suggestions through OpenRouter, using the stored reasons and verified fixes.
 4. Per-course priority: which classes to drop first when not all fit.
