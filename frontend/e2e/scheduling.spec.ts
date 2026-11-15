@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seed } from './env.ts'
+import { seed, signInAsCoordinator } from './env.ts'
 
 async function generate(page: Page) {
   await page.goto('/')
@@ -9,6 +9,7 @@ async function generate(page: Page) {
 
 test('happy path: every class is placed and shown on the timetable', async ({ page }) => {
   seed('--tight')
+  await signInAsCoordinator(page)
   const result = await generate(page)
 
   await expect(result).toContainText(/generated — (optimal|feasible)/)
@@ -25,6 +26,7 @@ test('happy path: every class is placed and shown on the timetable', async ({ pa
 
 test('unhappy path: best timetable plus a reason for every class left out', async ({ page }) => {
   seed('--conflict')
+  await signInAsCoordinator(page)
   const result = await generate(page)
 
   await expect(result).toContainText('best timetable found, 7 of 93 classes left out')
@@ -55,6 +57,7 @@ test('unhappy path: best timetable plus a reason for every class left out', asyn
 
 test('Find fixes lists the verified single changes under each left-out class', async ({ page }) => {
   seed('--conflict')
+  await signInAsCoordinator(page)
   const result = await generate(page)
   await expect(result.locator('.fixes')).toHaveCount(0)
 
@@ -83,6 +86,7 @@ test('Find fixes lists the verified single changes under each left-out class', a
 
 test('a course added in the website that fits no room is left out with the reason', async ({ page }) => {
   seed('--tight')
+  await signInAsCoordinator(page)
   await page.goto('/courses')
   await page.getByRole('button', { name: 'New course' }).click()
   await page.getByLabel('Code').fill('E2E500')

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { seed } from './env.ts'
+import { authHeaders, seed, signInAsCoordinator } from './env.ts'
 
 async function generate(page: Page) {
   await page.getByRole('link', { name: 'Dashboard' }).click()
@@ -12,6 +12,7 @@ const leftOut = (result: Locator, code: string) =>
 
 test('rooms: adding a big enough room gets the oversized class placed', async ({ page }) => {
   seed('--conflict')        // DEMO901 has 200 students; the largest room seats 120
+  await signInAsCoordinator(page)
   await page.goto('/rooms')
   await page.getByRole('button', { name: 'New room' }).click()
   await page.getByLabel('Code').fill('BIG-1')
@@ -28,6 +29,7 @@ test('rooms: adding a big enough room gets the oversized class placed', async ({
 
 test('rooms: edit and delete', async ({ page }) => {
   seed('--tight')
+  await signInAsCoordinator(page)
   await page.goto('/rooms')
   const rows = page.locator('table.table tbody tr')
   await expect(rows).toHaveCount(9)
@@ -44,6 +46,7 @@ test('rooms: edit and delete', async ({ page }) => {
 
 test('instructors: widening availability removes the availability reason', async ({ page }) => {
   seed('--conflict')        // Dr. Demo Gaps is free Mon/Wed 09:00 and 11:00 only; DEMO904 needs 2 hours
+  await signInAsCoordinator(page)
   await page.goto('/instructors')
   const row = page.getByRole('row').filter({ hasText: 'Dr. Demo Gaps' })
   await expect(row.getByRole('cell').nth(4)).toHaveText('4')
@@ -64,6 +67,7 @@ test('instructors: widening availability removes the availability reason', async
 
 test('instructors: create with preferences, then delete', async ({ page }) => {
   seed('--tight')
+  await signInAsCoordinator(page)
   await page.goto('/instructors')
   await page.getByRole('button', { name: 'New instructor' }).click()
   await page.getByLabel('Name').fill('Dr. E2E Tester')
@@ -87,6 +91,7 @@ test('instructors: create with preferences, then delete', async ({ page }) => {
 
 test('constraints: switching the capacity rule off lets the oversized class in', async ({ page }) => {
   seed('--conflict')
+  await signInAsCoordinator(page)
   await page.goto('/constraints')
   await page.getByLabel(/Room capacity/).uncheck()
   await page.getByRole('button', { name: 'Save changes' }).click()
@@ -103,6 +108,7 @@ test('constraints: switching the capacity rule off lets the oversized class in',
 
 test('constraints: weights save, and preview shows a partial result', async ({ page }) => {
   seed('--conflict')
+  await signInAsCoordinator(page)
   await page.goto('/constraints')
   const morning = page.locator('.slider-row').filter({ hasText: 'Morning preference' })
   await morning.locator('input[type=range]').fill('0')
@@ -120,8 +126,10 @@ test('constraints: weights save, and preview shows a partial result', async ({ p
 
 test('failed run: courses but no rooms gives a message, not a crash', async ({ page }) => {
   seed('--tight')
-  for (const r of await (await page.request.get('/api/rooms')).json()) {
-    expect((await page.request.delete(`/api/rooms/${r.id}`)).ok()).toBe(true)
+  await signInAsCoordinator(page)
+  const headers = await authHeaders(page)
+  for (const r of await (await page.request.get('/api/rooms', { headers })).json()) {
+    expect((await page.request.delete(`/api/rooms/${r.id}`, { headers })).ok()).toBe(true)
   }
   await page.goto('/')
   const result = await generate(page)
@@ -136,8 +144,10 @@ test('failed run: courses but no rooms gives a message, not a crash', async ({ p
 
 test('empty catalogue: nothing to generate, pages show empty states', async ({ page }) => {
   seed('--tight')
-  for (const c of await (await page.request.get('/api/courses')).json()) {
-    expect((await page.request.delete(`/api/courses/${c.id}`)).ok()).toBe(true)
+  await signInAsCoordinator(page)
+  const headers = await authHeaders(page)
+  for (const c of await (await page.request.get('/api/courses', { headers })).json()) {
+    expect((await page.request.delete(`/api/courses/${c.id}`, { headers })).ok()).toBe(true)
   }
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Generate schedule' })).toBeDisabled()
@@ -150,6 +160,7 @@ test('empty catalogue: nothing to generate, pages show empty states', async ({ p
 })
 
 test('API down: the page shows an error with a retry, not a blank screen', async ({ page }) => {
+  await signInAsCoordinator(page)
   // By path, not '**/api/**': that glob also matches Vite's /src/api/client.ts.
   await page.route((url) => url.pathname.startsWith('/api/'), (route) => route.abort())
   await page.goto('/')

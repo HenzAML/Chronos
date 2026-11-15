@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test'
-import { API_PORT, DB_URL, PY, WEB_PORT } from './e2e/env.ts'
+import {
+  API_PORT, AUTH_PORT, AUTH_SECRET, AUTH_URL, DB_URL, PY, WEB_PORT,
+} from './e2e/env.ts'
 
 // Own database, own ports: the dev servers and dev data are never touched.
 export default defineConfig({
@@ -18,15 +20,23 @@ export default defineConfig({
   },
   webServer: [
     {
+      command: `node e2e/fake-auth.mjs ${AUTH_PORT} ${AUTH_SECRET}`,
+      port: AUTH_PORT,
+      reuseExistingServer: false,
+    },
+    {
       command: `"${PY}" -m flask --app wsgi run --port ${API_PORT}`,
       cwd: '../backend',
-      env: { DATABASE_URL: DB_URL },
+      env: { DATABASE_URL: DB_URL, SUPABASE_JWT_SECRET: AUTH_SECRET },
       port: API_PORT,       // not a url: the database is created after the servers start
       reuseExistingServer: false,
     },
     {
       command: `npx vite --port ${WEB_PORT} --strictPort`,
-      env: { API_TARGET: `http://127.0.0.1:${API_PORT}` },
+      env: {
+        API_TARGET: `http://127.0.0.1:${API_PORT}`,
+        VITE_SUPABASE_URL: AUTH_URL, VITE_SUPABASE_KEY: 'e2e',
+      },
       url: `http://localhost:${WEB_PORT}`,
       reuseExistingServer: false,
     },

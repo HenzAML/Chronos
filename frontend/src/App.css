@@ -362,3 +362,25 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .unscheduled .fixes li { background: none; border-radius: 0; padding: 0; }
 .unscheduled .fixes b { color: var(--ink); }
 .unscheduled .fixes .muted { color: var(--muted); opacity: 1; }
+
+/* ---------- sign-in, account ---------- */
+.auth { min-height: 100vh; display: grid; place-items: center; padding: 72px 24px 24px; }
+.auth-card {
+  width: 100%; max-width: 420px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 28px 30px; display: flex; flex-direction: column; gap: 14px;
+}
+.auth-card h1 { font-size: 24px; }
+.auth-mascot { width: 96px; height: auto; margin: -76px auto 0; display: block; }
+.auth-wordmark { width: 180px; height: auto; margin: 0 auto 4px; display: block; }
+.auth-card .link-btn { align-self: center; }
+
+.whoami {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px;
+  background: var(--accent-soft); border-radius: 14px;
+}
+.whoami strong { color: var(--ink); overflow-wrap: anywhere; }
+.whoami small { color: var(--muted); }
+.whoami .btn { align-self: flex-start; margin-top: 8px; }
+
+.panel.narrow { max-width: 520px; display: flex; flex-direction: column; gap: 14px; }

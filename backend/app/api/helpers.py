@@ -162,6 +162,15 @@ def instructor_json(i, deep=True):
     return out
 
 
+def user_json(u):
+    claim = u.claim_instructor
+    return {
+        "id": u.id, "email": u.email, "name": u.name, "phone": u.phone, "role": u.role,
+        "instructor": instructor_json(u.instructor) if u.instructor else None,
+        "claim": {"instructor_id": claim.id, "name": claim.name} if claim else None,
+    }
+
+
 def course_json(c, deep=True):
     out = {
         "id": c.id, "code": c.code, "name": c.name,

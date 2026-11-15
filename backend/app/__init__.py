@@ -2,7 +2,7 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 
 from app.config import Config
-from app.extensions import db, migrate, jwt
+from app.extensions import db, migrate
 
 
 def create_app(database_url=None):
@@ -18,7 +18,6 @@ def create_app(database_url=None):
     from app import models  # noqa: F401
 
     migrate.init_app(app, db)
-    jwt.init_app(app)
     CORS(app)
 
     from app.api import register_api

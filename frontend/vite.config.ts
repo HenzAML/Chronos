@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  envDir: '..',             // one .env at the repository root, shared with Flask
   server: {
     port: 5173,
     proxy: {

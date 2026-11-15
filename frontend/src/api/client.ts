@@ -1,7 +1,8 @@
 import type {
-  ConstraintConfig, Course, CourseInput, Equipment, Fix, Grid, Instructor, Room, RoomInput,
-  Schedule, TimeSlot,
+  ConstraintConfig, Course, CourseInput, Equipment, Fix, Grid, Instructor, Me, Role, Room,
+  RoomInput, Schedule, TimeSlot,
 } from '../types'
+import { accessToken } from './supabase'
 
 /** Error carrying the structured payload the Flask API returns. */
 export class ApiError extends Error {
@@ -19,9 +20,13 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
+    const token = await accessToken()
     res = await fetch(`/api${path}`, {
-      headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
       ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
     })
   } catch {
     throw new ApiError(
@@ -60,6 +65,17 @@ const del = (p: string) => request<void>(p, { method: 'DELETE' })
 
 export const api = {
   health: () => get<{ status: string }>('/health'),
+
+  me: {
+    get: () => get<Me>('/me'),
+    update: (b: { name?: string; phone?: string }) => patch<Me>('/me', b),
+  },
+
+  users: {
+    list: () => get<Me[]>('/users'),
+    setRole: (id: number, role: Role) => patch<Me>(`/users/${id}`, { role }),
+    claim: (id: number, approve: boolean) => post<Me>(`/users/${id}/claim`, { approve }),
+  },
 
   courses: {
     list: () => get<Course[]>('/courses'),

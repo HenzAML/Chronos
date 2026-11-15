@@ -80,7 +80,10 @@ export function StatusBadge({ status }: { status: string }) {
 
 /** Classes the solver left out, each with its reason. "Find fixes" asks the
  *  server to try single changes and lists the ones that work under each class. */
-export function UnscheduledList({ items, scheduleId }: { items: Unscheduled[]; scheduleId: number }) {
+export function UnscheduledList(
+  { items, scheduleId, canFix = true }:
+  { items: Unscheduled[]; scheduleId: number; canFix?: boolean },
+) {
   const [fixes, setFixes] = useState<Fix[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [finding, setFinding] = useState(false)
@@ -99,10 +102,12 @@ export function UnscheduledList({ items, scheduleId }: { items: Unscheduled[]; s
 
   return (
     <>
-      <div className="fixes-bar">
-        <button className="btn btn-sm" onClick={findFixes} disabled={finding}>Find fixes</button>
-        {finding && <Spinner label="Trying one change at a time…" />}
-      </div>
+      {canFix && (
+        <div className="fixes-bar">
+          <button className="btn btn-sm" onClick={findFixes} disabled={finding}>Find fixes</button>
+          {finding && <Spinner label="Trying one change at a time…" />}
+        </div>
+      )}
       {error && <ErrorBox error={error} />}
       <ul className="unscheduled">
         {items.map((u) => (

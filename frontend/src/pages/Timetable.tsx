@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { useMe } from '../auth'
 import { useAsync } from '../components/useAsync'
 import { Empty, ErrorBox, Spinner, StatusBadge, UnscheduledList } from '../components/ui'
 import { DAY_NAMES } from '../types'
@@ -11,6 +12,7 @@ const TYPE_CLASS: Record<string, string> = {
 }
 
 export default function Timetable() {
+  const coordinator = useMe().role === 'coordinator'
   const schedules = useAsync<Schedule[]>(() => api.schedules.list(), [])
   const [selected, setSelected] = useState<number | null>(null)
   const [grid, setGrid] = useState<Grid | null>(null)
@@ -44,8 +46,10 @@ export default function Timetable() {
       <>
         <PageHead />
         <Empty>
-          No schedules yet. Go to <strong>Dashboard</strong> and press
-          <strong> Generate schedule</strong>.
+          No schedules yet.{' '}
+          {coordinator
+            ? <>Go to <strong>Dashboard</strong> and press <strong>Generate schedule</strong>.</>
+            : 'A coordinator has not generated one.'}
         </Empty>
       </>
     )
@@ -78,7 +82,8 @@ export default function Timetable() {
             {grid.unscheduled.length} of {grid.schedule.class_count} classes could not be
             scheduled. This is the best timetable found without them.
           </strong>
-          <UnscheduledList key={grid.schedule.id} items={grid.unscheduled} scheduleId={grid.schedule.id} />
+          <UnscheduledList key={grid.schedule.id} items={grid.unscheduled} scheduleId={grid.schedule.id}
+            canFix={coordinator} />
         </div>
       )}
 

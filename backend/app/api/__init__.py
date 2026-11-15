@@ -1,21 +1,23 @@
 """REST API blueprints.
 
-No authentication - deferred out of v1 per the supervisor meeting. Every
-endpoint is open; add an auth guard here when the User model lands.
+Every /api request except /api/health needs a signed-in account; app/auth.py
+decides what each role may call.
 """
 
 from app.api import (
-    constraints, courses, equipment, instructors, rooms, schedules, timeslots,
+    constraints, courses, equipment, instructors, me, rooms, schedules, timeslots, users,
 )
 from app.api.helpers import register_error_handlers
+from app.auth import guard
 
 BLUEPRINTS = (
     courses.bp, instructors.bp, rooms.bp, equipment.bp,
-    timeslots.bp, constraints.bp, schedules.bp,
+    timeslots.bp, constraints.bp, schedules.bp, me.bp, users.bp,
 )
 
 
 def register_api(app):
+    app.before_request(guard)
     for bp in BLUEPRINTS:
         app.register_blueprint(bp)
     register_error_handlers(app)

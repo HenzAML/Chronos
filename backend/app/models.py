@@ -165,6 +165,45 @@ class InstructorAvailability(db.Model):
 
 
 # ---------------------------------------------------------------------------
+# Accounts
+# ---------------------------------------------------------------------------
+
+ROLES = ("instructor", "coordinator")
+
+
+class User(db.Model):
+    """A login. Supabase Auth holds the password; this row holds the role."""
+
+    __tablename__ = "app_user"
+    __table_args__ = (
+        db.CheckConstraint("role in ('instructor', 'coordinator')", name="ck_app_user_role"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    auth_id = db.Column(db.String(64), nullable=False, unique=True)   # token "sub"
+    email = db.Column(db.String(200), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    phone = db.Column(db.String(50))
+    role = db.Column(db.String(20), nullable=False, default="instructor",
+                     server_default="instructor")
+    instructor_id = db.Column(
+        db.Integer, db.ForeignKey("instructor.id", ondelete="SET NULL"), unique=True)
+    # An existing instructor record with this email, waiting for a coordinator
+    # to confirm the account really is that person (emails are not verified).
+    claim_instructor_id = db.Column(
+        db.Integer, db.ForeignKey("instructor.id", ondelete="SET NULL"))
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+
+    instructor = db.relationship(
+        "Instructor", foreign_keys=[instructor_id],
+        backref=db.backref("user", uselist=False))
+    claim_instructor = db.relationship("Instructor", foreign_keys=[claim_instructor_id])
+
+    def __repr__(self):
+        return f"<User {self.email} {self.role}>"
+
+
+# ---------------------------------------------------------------------------
 # Courses
 # ---------------------------------------------------------------------------
 

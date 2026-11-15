@@ -1,15 +1,10 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import { signOut, useMe } from '../auth'
 
-const NAV = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/timetable', label: 'Timetable' },
-  { to: '/courses', label: 'Courses' },
-  { to: '/instructors', label: 'Instructors' },
-  { to: '/rooms', label: 'Rooms' },
-  { to: '/constraints', label: 'Constraints' },
-]
+export interface NavItem { to: string; label: string; end?: boolean }
 
-export default function Layout() {
+export default function Layout({ nav }: { nav: NavItem[] }) {
+  const me = useMe()
   return (
     <div className="app">
       <aside className="sidebar">
@@ -18,13 +13,18 @@ export default function Layout() {
           <small>An Automated Timetabling Solution</small>
         </div>
         <nav>
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end}
               className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
               {n.label}
             </NavLink>
           ))}
         </nav>
+        <div className="whoami">
+          <strong>{me.name}</strong>
+          <small>{me.role === 'coordinator' ? 'Academic coordinator' : 'Instructor'}</small>
+          <button className="btn btn-sm" onClick={signOut}>Sign out</button>
+        </div>
         <footer className="sidebar-foot">
           <img src="/chronos-mascot.svg" alt="" />
           <em>Better Schedules for Brighter Futures</em>

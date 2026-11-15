@@ -51,6 +51,20 @@ export interface Instructor {
   course_count?: number
 }
 
+export type Role = 'instructor' | 'coordinator'
+
+/** An account. Mirrors user_json. */
+export interface Me {
+  id: number
+  email: string
+  name: string
+  phone: string | null
+  role: Role
+  instructor: Instructor | null
+  /** Set while a coordinator has to confirm the account owns this instructor record. */
+  claim: { instructor_id: number; name: string } | null
+}
+
 export interface EquipmentRequirement {
   equipment_id: number
   code: string
