@@ -15,6 +15,7 @@ test('sign-up: a new instructor gets the instructor screens only', async ({ page
 
   await expect(page.locator('.whoami')).toContainText('Dr. Nida Signup')
   await expect(page.locator('.whoami')).toContainText('Instructor')
+  await expect(page.getByRole('heading', { name: 'My courses' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Timetable' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0)
   // A coordinator address typed by hand does not open the coordinator screen.

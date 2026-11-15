@@ -3,7 +3,7 @@ from flask import Blueprint, jsonify
 from app.extensions import db
 from app.models import Instructor, InstructorAvailability, TimeSlot
 from app.api.helpers import (
-    ApiError, as_bool, as_id_list, body, commit, get_or_404, instructor_json, require,
+    ApiError, as_id_list, body, commit, get_or_404, instructor_json, require,
 )
 
 bp = Blueprint("instructors", __name__, url_prefix="/api/instructors")
@@ -14,18 +14,9 @@ def _apply(inst, data):
         inst.name = str(data["name"]).strip()
     if "email" in data:
         inst.email = str(data["email"]).strip() if data["email"] else None
-    if "prefer_morning" in data:
-        inst.prefer_morning = as_bool(data, "prefer_morning")
-    if "preferred_days" in data:
-        days = as_id_list(data, "preferred_days") or []
-        bad = [d for d in days if d < 0 or d > 6]
-        if bad:
-            raise ApiError("Invalid value.", 422,
-                           ["'preferred_days' entries must be between 0 and 6."])
-        inst.preferred_days = sorted(set(days))
 
 
-def _set_availability(inst, slot_ids):
+def set_availability(inst, slot_ids):
     known = {s.id for s in db.session.query(TimeSlot).all()}
     unknown = [i for i in slot_ids if i not in known]
     if unknown:
@@ -52,12 +43,12 @@ def get_instructor(instructor_id):
 def create_instructor():
     data = body()
     require(data, "name")
-    inst = Instructor(name=str(data["name"]).strip(), preferred_days=[])
+    inst = Instructor(name=str(data["name"]).strip())
     _apply(inst, data)
     db.session.add(inst)
     db.session.flush()
     if data.get("availability_slot_ids") is not None:
-        _set_availability(inst, as_id_list(data, "availability_slot_ids"))
+        set_availability(inst, as_id_list(data, "availability_slot_ids"))
     commit()
     return jsonify(instructor_json(inst)), 201
 
@@ -68,7 +59,7 @@ def update_instructor(instructor_id):
     data = body()
     _apply(inst, data)
     if data.get("availability_slot_ids") is not None:
-        _set_availability(inst, as_id_list(data, "availability_slot_ids"))
+        set_availability(inst, as_id_list(data, "availability_slot_ids"))
     commit()
     return jsonify(instructor_json(inst))
 
@@ -83,13 +74,13 @@ def get_availability(instructor_id):
 
 
 @bp.put("/<int:instructor_id>/availability")
-def set_availability(instructor_id):
+def put_availability(instructor_id):
     inst = get_or_404(Instructor, instructor_id, "Instructor")
     data = body()
     ids = as_id_list(data, "slot_ids")
     if ids is None:
         raise ApiError("Missing required field(s).", 422, ["'slot_ids' is required."])
-    _set_availability(inst, ids)
+    set_availability(inst, ids)
     commit()
     return jsonify(instructor_json(inst))
 

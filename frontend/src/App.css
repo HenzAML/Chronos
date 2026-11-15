@@ -384,3 +384,26 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .whoami .btn { align-self: flex-start; margin-top: 8px; }
 
 .panel.narrow { max-width: 520px; display: flex; flex-direction: column; gap: 14px; }
+
+/* ---------- courses: instructors, instructor screens ---------- */
+.teacher-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 8px 12px; margin-bottom: 6px;
+  background: var(--accent-soft); border-radius: 12px;
+}
+.teacher-row strong { min-width: 150px; }
+.teacher-row .btn { margin-left: auto; }
+.alert ul { margin: 6px 0; padding-left: 18px; }
+.alert li { margin: 4px 0; }
+
+.course-card > header {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  margin-bottom: 10px;
+}
+.course-card > header strong { font: 700 17px var(--display); color: var(--ink); margin-right: 6px; }
+.course-card .chips { margin-top: 6px; }
+.course-card .field { margin: 12px 0 0; }
+.pending-note {
+  margin-top: 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--yellow-soft); color: var(--warn);
+}

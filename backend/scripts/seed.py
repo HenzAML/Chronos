@@ -28,6 +28,7 @@ from app.models import (
     ConstraintConfig,
     Course,
     CourseEquipmentRequirement,
+    CourseInstructor,
     Equipment,
     Instructor,
     InstructorAvailability,
@@ -194,7 +195,7 @@ AVAILABILITY_PATTERNS = [
 
 def clear(session):
     session.execute(db.text("""
-        TRUNCATE course_assignment, course_equipment_requirement,
+        TRUNCATE course_assignment, course_equipment_requirement, course_instructor,
                  instructor_availability, room_equipment, course, schedule,
                  room, instructor, equipment, time_slot, constraint_config
         RESTART IDENTITY CASCADE
@@ -240,6 +241,7 @@ def seed(n_courses, n_instructors, max_courses_per_instructor=3, tight=False):
 
     # --- instructors ------------------------------------------------------
     instructors = []
+    preferences = {}        # instructor id -> (prefer_morning, preferred_days), per course
     used_names = set()
     for i in range(n_instructors):
         while True:
@@ -259,11 +261,10 @@ def seed(n_courses, n_instructors, max_courses_per_instructor=3, tight=False):
         inst = Instructor(
             name=name,
             email=f"{name.split()[1].lower()}.{name.split()[2].lower()}@kmutt.ac.th",
-            prefer_morning=prefer_morning,
-            preferred_days=preferred_days,
         )
         session.add(inst)
         session.flush()
+        preferences[inst.id] = (prefer_morning, preferred_days)
         session.add_all([
             InstructorAvailability(instructor_id=inst.id, time_slot_id=s.id)
             for s in slots if s.day in days and h_lo <= s.hour < h_hi
@@ -307,7 +308,6 @@ def seed(n_courses, n_instructors, max_courses_per_instructor=3, tight=False):
         course = Course(
             code=code,
             name=title,
-            instructor_id=inst.id,
             duration_hours=duration,
             classes_per_week=2 if twice else 1,
             expected_students=rng.randint(lo, hi),
@@ -315,6 +315,11 @@ def seed(n_courses, n_instructors, max_courses_per_instructor=3, tight=False):
         )
         session.add(course)
         session.flush()
+        # The instructor's preferences, the same for each course they teach.
+        prefer_morning, preferred_days = preferences[inst.id]
+        session.add(CourseInstructor(
+            course_id=course.id, instructor_id=inst.id,
+            prefer_morning=prefer_morning, preferred_days=preferred_days))
 
         essential, preferred = EQUIPMENT_RULES[session_type]
         reqs = [
@@ -343,7 +348,7 @@ def add_conflicts(slots, equipment, rooms):
     eq = {e.code: e.id for e in equipment}
 
     def teacher(name, days, hours):
-        inst = Instructor(name=name, prefer_morning=False, preferred_days=[],
+        inst = Instructor(name=name,
                           email=f"{name.split()[-1].lower()}@kmutt.ac.th")
         session.add(inst)
         session.flush()
@@ -354,11 +359,12 @@ def add_conflicts(slots, equipment, rooms):
         return inst
 
     def add(code, name, inst, students, session_type, duration=1, per_week=1, essential=()):
-        c = Course(code=code, name=name, instructor_id=inst.id, expected_students=students,
+        c = Course(code=code, name=name, expected_students=students,
                    session_type=session_type, duration_hours=duration,
                    classes_per_week=per_week)
         session.add(c)
         session.flush()
+        session.add(CourseInstructor(course_id=c.id, instructor_id=inst.id, preferred_days=[]))
         session.add_all([
             CourseEquipmentRequirement(course_id=c.id, equipment_id=eq[e], is_essential=True)
             for e in essential
@@ -424,7 +430,8 @@ def preflight(slots, rooms, instructors, courses):
     # H5 + H1: instructor must have at least as many free slots as courses.
     load = {}
     for c in courses:
-        load[c.instructor_id] = load.get(c.instructor_id, 0) + 1
+        for link in c.instructor_links:
+            load[link.instructor_id] = load.get(link.instructor_id, 0) + 1
     tight = [i for i in instructors if len(i.available_slot_ids) < load.get(i.id, 0)]
     if tight:
         ok = False

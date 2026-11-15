@@ -77,14 +77,14 @@ def _candidates(problem: Problem, c: SolverCourse, u: Unscheduled) -> list:
             add_room("room_like", r.id, f"Add a room like {r.code} ({detail})",
                      replace(r, code=f"{r.code} (2)"))
 
-    inst = problem.instructors.get(c.instructor_id)
     every_slot = frozenset(s.id for s in problem.slots)
-    if u.code in WIDEN and inst and inst.available_slot_ids != every_slot:
-        out.append(("widen_availability", inst.id,
-                    f"Make {inst.name} available on more slots",
-                    replace(problem, instructors={
-                        **problem.instructors,
-                        inst.id: replace(inst, available_slot_ids=every_slot)})))
+    for inst in problem.instructors_of(c) if u.code in WIDEN else []:
+        if inst.available_slot_ids != every_slot:
+            out.append(("widen_availability", inst.id,
+                        f"Make {inst.name} available on more slots",
+                        replace(problem, instructors={
+                            **problem.instructors,
+                            inst.id: replace(inst, available_slot_ids=every_slot)})))
 
     if u.code in SHORTEN and c.duration_hours > 1:
         hours = c.duration_hours - 1

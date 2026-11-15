@@ -1,6 +1,8 @@
 """Hand-built solver instances. No database."""
 
-from app.solver.problem import Problem, Slot, SolverCourse, SolverInstructor, SolverRoom
+from app.solver.problem import (
+    Problem, Slot, SolverCourse, SolverInstructor, SolverRoom, Teacher,
+)
 
 
 def make_slots(spec):
@@ -12,11 +14,10 @@ def make_slots(spec):
     return out
 
 
-def inst(id, slots, name=None, prefer_morning=False, preferred_days=()):
+def inst(id, slots, name=None):
     """slots: the Slot objects this instructor is available for."""
     return SolverInstructor(
-        id=id, name=name or f"Dr. {id}", prefer_morning=prefer_morning,
-        preferred_days=frozenset(preferred_days),
+        id=id, name=name or f"Dr. {id}",
         available_slot_ids=frozenset(s.id for s in slots),
     )
 
@@ -29,10 +30,15 @@ def room(id, code=None, capacity=50, equipment=(), caps=("lecture",)):
 
 
 def course(id, code=None, instructor_id=1, students=30, duration=1, per_week=1,
-           essential=(), preferred=(), session_type="lecture"):
+           essential=(), preferred=(), session_type="lecture",
+           prefer_morning=False, preferred_days=(), teachers=None):
+    """One instructor with their preferences for this course, or `teachers`
+    (a list of Teacher) for a course taught by several."""
+    if teachers is None:
+        teachers = [Teacher(instructor_id, prefer_morning, frozenset(preferred_days))]
     return SolverCourse(
         id=id, code=code or f"C{id}", name=f"Course {id}",
-        instructor_id=instructor_id, expected_students=students,
+        teachers=tuple(teachers), expected_students=students,
         session_type=session_type, duration_hours=duration,
         essential_equipment_ids=frozenset(essential),
         preferred_equipment_ids=frozenset(preferred),

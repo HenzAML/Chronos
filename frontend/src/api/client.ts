@@ -1,6 +1,6 @@
 import type {
-  ConstraintConfig, Course, CourseInput, Equipment, Fix, Grid, Instructor, Me, Role, Room,
-  RoomInput, Schedule, TimeSlot,
+  ChangeRequest, ConstraintConfig, Course, CourseInput, CourseMatches, Equipment, Fix, Grid,
+  Instructor, Me, MyCourse, Preferences, Role, Room, RoomInput, Schedule, TimeSlot,
 } from '../types'
 import { accessToken } from './supabase'
 
@@ -69,6 +69,22 @@ export const api = {
   me: {
     get: () => get<Me>('/me'),
     update: (b: { name?: string; phone?: string }) => patch<Me>('/me', b),
+    setAvailability: (slotIds: number[]) => put<Me>('/me/availability', { slot_ids: slotIds }),
+    courses: () => get<MyCourse[]>('/me/courses'),
+    /** Not applied: stored for a coordinator to approve. */
+    requestEdit: (id: number, b: CourseInput) =>
+      patch<ChangeRequest>(`/me/courses/${id}`, b),
+    createCourse: (b: CourseInput) => post<Course>('/me/courses', b),
+    join: (id: number) => post<Course>(`/me/courses/${id}/join`),
+    leave: (id: number) => del(`/me/courses/${id}`),
+    setPreferences: (id: number, p: Preferences) =>
+      put<Course>(`/me/courses/${id}/preferences`, p),
+  },
+
+  changeRequests: {
+    list: () => get<ChangeRequest[]>('/change-requests'),
+    approve: (id: number) => post<ChangeRequest>(`/change-requests/${id}/approve`),
+    reject: (id: number) => post<ChangeRequest>(`/change-requests/${id}/reject`),
   },
 
   users: {
@@ -79,6 +95,10 @@ export const api = {
 
   courses: {
     list: () => get<Course[]>('/courses'),
+    similar: (code: string, name: string, excludeId?: number) =>
+      get<CourseMatches>(`/courses/similar?${new URLSearchParams({
+        code, name, ...(excludeId ? { exclude_id: String(excludeId) } : {}),
+      })}`),
     create: (b: CourseInput) => post<Course>('/courses', b),
     update: (id: number, b: CourseInput) => patch<Course>(`/courses/${id}`, b),
     remove: (id: number) => del(`/courses/${id}`),

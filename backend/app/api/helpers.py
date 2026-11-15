@@ -10,17 +10,18 @@ from app.extensions import db
 class ApiError(Exception):
     """Raised anywhere in a view to produce a structured error response."""
 
-    def __init__(self, message, status=400, details=None):
+    def __init__(self, message, status=400, details=None, **extra):
         super().__init__(message)
         self.message = message
         self.status = status
         self.details = details or []
+        self.extra = extra      # more keys for the error object, e.g. code=, courses=
 
 
 def register_error_handlers(app):
     @app.errorhandler(ApiError)
     def _api_error(e):
-        return jsonify(error={"message": e.message, "details": e.details}), e.status
+        return jsonify(error={"message": e.message, "details": e.details, **e.extra}), e.status
 
     @app.errorhandler(404)
     def _not_found(e):
@@ -153,8 +154,6 @@ def room_json(r, deep=True):
 def instructor_json(i, deep=True):
     out = {
         "id": i.id, "name": i.name, "email": i.email,
-        "prefer_morning": i.prefer_morning,
-        "preferred_days": list(i.preferred_days or []),
     }
     if deep:
         out["availability_slot_ids"] = sorted(i.available_slot_ids)
@@ -174,14 +173,22 @@ def user_json(u):
 def course_json(c, deep=True):
     out = {
         "id": c.id, "code": c.code, "name": c.name,
-        "instructor_id": c.instructor_id,
         "duration_hours": c.duration_hours,
         "classes_per_week": c.classes_per_week,
         "expected_students": c.expected_students,
         "session_type": c.session_type,
     }
+    links = sorted(c.instructor_links, key=lambda x: (x.instructor.name, x.instructor_id))
+    out["instructor_ids"] = [x.instructor_id for x in links]
+    # Each instructor with their preferences for this course. No email: every
+    # instructor can read the catalogue.
+    out["instructors"] = [
+        {"id": x.instructor_id, "name": x.instructor.name,
+         "prefer_morning": x.prefer_morning,
+         "preferred_days": list(x.preferred_days or [])}
+        for x in links
+    ]
     if deep:
-        out["instructor"] = instructor_json(c.instructor, deep=False) if c.instructor else None
         out["equipment_requirements"] = [
             {
                 "equipment_id": r.equipment_id,
@@ -241,7 +248,7 @@ def assignment_json(a):
                    "session_type": a.course.session_type,
                    "classes_per_week": a.course.classes_per_week,
                    "expected_students": a.course.expected_students,
-                   "instructor": a.course.instructor.name if a.course.instructor else None},
+                   "instructor": ", ".join(i.name for i in a.course.instructors) or None},
         "room": {"id": a.room.id, "code": a.room.code, "capacity": a.room.capacity},
         "time_slot": slot_json(a.time_slot),
     }

@@ -25,9 +25,10 @@ Decision variable: `x[class, r, t] ∈ {0,1}` — the class starts in room r at 
 **Hard constraints (never broken):**
 - H1: Each class scheduled **at most** once (see *Partial schedules*)
 - H2: No room double-booking, for every hour a block covers
-- H3: No instructor double-booking, for every hour a block covers
+- H3: No instructor double-booking, for every hour a block covers. A class counts for
+  every instructor of its course
 - H4: Room capacity ≥ course enrollment
-- H5: Instructor available for the whole block
+- H5: Every instructor of the course available for the whole block
 - H6: Room provides every piece of equipment the course marks **essential**
 
 **Soft objective (minimize):**
@@ -35,8 +36,8 @@ Decision variable: `x[class, r, t] ∈ {0,1}` — the class starts in room r at 
 
 | Term | Penalty for | Depends on | Weight |
 |---|---|---|---|
-| S1 | class after 12:00 when instructor prefers mornings | (c, t) | w1 |
-| S2 | class on a non-preferred day | (c, t) | w2 |
+| S1 | class after 12:00 when an instructor prefers mornings **for that course** | (c, t) | w1 |
+| S2 | class on a day an instructor does not prefer **for that course** | (c, t) | w2 |
 | S3 | each **preferred** (non-essential) equipment item the room lacks | (c, r) | w3 |
 | S4 | room does not support the course's session type | (c, r) | w4 |
 
@@ -65,13 +66,17 @@ enough / with the essential equipment), re-solves a copy of the `Problem` for ea
 reports only changes that place the class and raise the total placed
 (`backend/app/solver/whatif.py`). Computed on request, not stored.
 
-S1 on a block: broken if any hour of the block is at 12:00 or later; charged once per class.
+S1 on a block: broken if any hour of the block is at 12:00 or later. S1 and S2 are charged
+once per class for each instructor whose preference it breaks. Preferences belong to a
+(course, instructor) pair, not to the instructor. A course with no instructor is left out
+with reason `no_instructor`.
 
 ## Database Entities
 | Entity | Purpose |
 |---|---|
-| `Course` | code, name, instructor_id, duration_hours (per class), classes_per_week, expected_students, **session_type** |
-| `Instructor` | name, prefer_morning, preferred_days |
+| `Course` | code, name, duration_hours (per class), classes_per_week, expected_students, **session_type**. One course per code whatever the spelling (unique index on the normalised code) |
+| `CourseInstructor` | join: who teaches a course, with that instructor's `prefer_morning` and `preferred_days` **for that course** |
+| `Instructor` | name, email |
 | `InstructorAvailability` | (instructor, timeslot) rows — hard availability |
 | `Room` | code, capacity, **capability flags** (see below) |
 | `TimeSlot` | day, hour |
@@ -81,7 +86,8 @@ S1 on a block: broken if any hour of the block is at 12:00 or later; charged onc
 | `Schedule` | a generated run; `status` optimal / feasible / partial / failed; `unscheduled` JSON list |
 | `CourseAssignment` | one placed class: Schedule + Course + class_index + Room + start TimeSlot + duration_hours |
 | `ConstraintConfig` | singleton (id=1) backing the Constraints page: H2–H6 toggles, w1–w4, solver time limit |
-| ~~`User`~~ | **deferred** — no auth in v1 |
+| `User` (`app_user`) | a login: `auth_id` (Supabase Auth user), email, name, phone, `role` (`instructor` / `coordinator`), `instructor_id`, `claim_instructor_id` (existing record waiting for a coordinator to confirm) |
+| `CourseChangeRequest` | an instructor's edit of a course, `pending` / `approved` / `rejected` |
 
 **Room capability flags** (multi-label — a room may support several):
 `supports_lecture`, `supports_lab`, `supports_group`, `supports_seminar`, `supports_meeting`
@@ -91,7 +97,8 @@ S1 on a block: broken if any hour of the block is at 12:00 or later; charged onc
 - `is_essential = false` → contributes to **soft** penalty S3, one unit per missing item.
 
 ## Key Relations
-- Course → Instructor (many-to-one)
+- Course → Instructor (many-to-many via `CourseInstructor`, carries the preferences)
+- User → Instructor (one-to-one, optional)
 - Course → Equipment (many-to-many via `CourseEquipmentRequirement`, carries `is_essential`)
 - Room → Equipment (many-to-many via `RoomEquipment`)
 - Instructor → TimeSlot (many-to-many via `InstructorAvailability`)
@@ -105,7 +112,11 @@ S1 on a block: broken if any hour of the block is at 12:00 or later; charged onc
 - Constraints: `/constraints` (weights w1–w4)
 - Solver: `POST /generate` → runs CP-SAT, always returns a schedule, with `unscheduled` reasons when partial
 - Results: `/schedules`, `/schedules/:id/assignments`
-- ~~Auth: `/auth/login`, `/auth/me`~~ — **deferred**
+- Account: `GET/PATCH /me`, `PUT /me/availability`, `GET/POST /me/courses`,
+  `POST /me/courses/:id/join`, `DELETE /me/courses/:id` (leave), `PUT /me/courses/:id/preferences`,
+  `PATCH /me/courses/:id` (edit → change request)
+- Coordinator: `/users` (role, claim), `/change-requests` (approve / reject)
+- `GET /courses/similar?code=&name=` — duplicate check for forms
 
 ## Frontend Pages
 - **Dashboard** — stats overview, recent schedules, Generate button
@@ -114,13 +125,28 @@ S1 on a block: broken if any hour of the block is at 12:00 or later; charged onc
 - **Rooms** — full CRUD; capacity, capability flags, equipment
 - **Constraints** — H1–H6 toggles, S1–S4 weight sliders (w1–w4)
 - **Timetable** — weekly grid view of generated schedule
-- ~~Login~~ — **deferred**
+- **Requests** — instructors' course edits waiting for approval
+- **Users** — roles; confirm an account's claim on an existing instructor record
+- **Sign in / sign up**
+- Instructor screens (`frontend/src/instructor/`): **My courses** (add, join, preferences,
+  edit request), **Availability**, **Timetable** (read-only), **Profile**
 
 ## Users / Roles
-- Coordinator (main user — manages everything)
-- Administrator
+- **Academic coordinator** — everything.
+- **Instructor** — own profile, availability, courses and per-course preferences; reads the
+  catalogue and the timetable. Course edits need a coordinator's approval; never deletes.
 
-*Deferred: no login in v1. All endpoints are open; roles come after the end-to-end flow works.*
+Sign-in is Supabase Auth (email + password, `@supabase/supabase-js` in the frontend). Flask
+verifies the access token on every `/api` request (`backend/app/auth.py`) and keeps roles in
+`app_user`. Anyone can sign up and becomes an instructor. The first coordinator is made with
+`backend/scripts/make_coordinator.py <email>`; after that coordinators promote on the Users
+page. Emails are not confirmed, so an account whose email matches an existing instructor
+record waits for a coordinator before it takes the record over.
+
+**Duplicate courses** (`backend/app/duplicates.py`): the same code after dropping case,
+spaces and punctuation (`CSC499` = `csc-499`) is refused, by the API and by a unique index.
+A nearly identical name, or the same number with a similar letter prefix (`CS499` / `CSC499`),
+is a warning that can be overruled. Design: `docs/superpowers/specs/2026-11-16-rbac-instructor-portal-design.md`.
 
 ## Solver Flow
 1. Frontend sends constraint config → `POST /generate`
@@ -175,7 +201,7 @@ Needs Python 3.12, Node 20+, and Docker (or any Postgres server).
 
 ```bash
 # once
-cp .env.example .env                 # holds DATABASE_URL only
+cp .env.example .env                 # DATABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_KEY
 docker compose up -d                 # Postgres on localhost:5432
 cd backend
 python -m venv .venv
@@ -188,8 +214,9 @@ Below, `PY` means `.venv/Scripts/python` on Windows and `.venv/bin/python` elsew
 ```bash
 # in backend/
 PY -m flask --app wsgi db upgrade    # create / update tables
-PY scripts/seed.py --reset --conflict   # or --tight, or nothing
+PY scripts/seed.py --reset --conflict   # or --tight, or nothing. Wipes accounts too
 PY wsgi.py                           # API on http://127.0.0.1:5001
+PY scripts/make_coordinator.py you@example.com   # after signing up on the website
 PY scripts/generate.py               # optional: solve from the command line
 PY -m pytest                         # tests (API tests use database chronos_test)
 
@@ -210,4 +237,5 @@ The API listens on 5001 because macOS AirPlay Receiver owns 5000. Open the site 
 - AI-written suggestions via OpenRouter, built on the stored reasons and verified fixes
 - Per-course priority (which classes to drop first)
 - Tests: solver (no database), API (Postgres), browser (Playwright, `frontend/e2e`). No component tests
-- Auth deferred (`User`, `/auth/*`, login page) — last phase
+- ~~Login and roles, instructor screens, duplicate courses, approval of edits~~ — **done 2026-11-16**
+- Not built: password reset, email confirmation, email change, audit log

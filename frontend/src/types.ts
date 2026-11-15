@@ -45,8 +45,6 @@ export interface Instructor {
   id: number
   name: string
   email: string | null
-  prefer_morning: boolean
-  preferred_days: number[]
   availability_slot_ids?: number[]
   course_count?: number
 }
@@ -72,18 +70,55 @@ export interface EquipmentRequirement {
   is_essential: boolean
 }
 
+/** One instructor's soft preferences for one course (S1, S2). */
+export interface Preferences {
+  prefer_morning: boolean
+  preferred_days: number[]
+}
+
+/** An instructor of a course, with their preferences for it. */
+export interface Teacher extends Preferences {
+  id: number
+  name: string
+}
+
+/** What a new code and name would collide with. Mirrors app/duplicates.py. */
+export interface CourseMatches {
+  /** Same code once spelling is ignored: never allowed. */
+  exact: Course | null
+  /** Probably the same course: a warning that can be overruled. */
+  similar: Course[]
+}
+
 export interface Course {
   id: number
   code: string
   name: string
-  instructor_id: number
+  instructor_ids: number[]
+  instructors: Teacher[]
   /** Length of each class, in hours (one continuous block). */
   duration_hours: number
   classes_per_week: number
   expected_students: number
   session_type: SessionType
-  instructor?: Instructor | null
   equipment_requirements?: EquipmentRequirement[]
+}
+
+/** An instructor's edit of a course, waiting for a coordinator.
+ *  Mirrors request_json in app/api/change_requests.py. */
+export interface ChangeRequest {
+  id: number
+  status: 'pending' | 'approved' | 'rejected'
+  created_at: string
+  course: { id: number; code: string; name: string }
+  requested_by: { id: number; name: string; email: string }
+  /** Only the fields that differ: the course now, and what was asked for. */
+  changes: { field: string; label: string; from: string | number; to: string | number }[]
+}
+
+/** A course as its instructor sees it. */
+export interface MyCourse extends Course {
+  pending_request: ChangeRequest | null
 }
 
 export interface ConstraintConfig {
@@ -225,9 +260,17 @@ export interface EquipmentRequirementInput {
   is_essential: boolean
 }
 
-export type CourseInput = Partial<Omit<Course, 'equipment_requirements' | 'instructor'>> & {
-  equipment_requirements?: EquipmentRequirementInput[]
+export interface TeacherInput extends Partial<Preferences> {
+  instructor_id: number
 }
+
+export type CourseInput =
+  Partial<Omit<Course, 'equipment_requirements' | 'instructors' | 'instructor_ids'>> & {
+    equipment_requirements?: EquipmentRequirementInput[]
+    instructors?: TeacherInput[]
+    /** "I have seen the similar courses; this one is different." */
+    confirm_similar?: boolean
+  }
 
 export type RoomInput = Partial<Omit<Room, 'equipment'>> & {
   equipment_ids?: number[]

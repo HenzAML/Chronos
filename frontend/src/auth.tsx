@@ -9,6 +9,7 @@ import type { Me } from './types'
 interface Auth {
   /** undefined while the stored session is being read. */
   session: Session | null | undefined
+  /** Stays set while it is being reloaded after a save. */
   me: Me | null
   error: unknown
   loading: boolean
@@ -29,12 +30,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const userId = session?.user.id
-  const me = useAsync<Me | null>(() => (userId ? api.me.get() : Promise.resolve(null)), [userId])
+  // Kept with the id it was loaded for: after a switch of account the old
+  // one must not be shown while the new one loads.
+  const me = useAsync(async () => (userId ? { userId, me: await api.me.get() } : null), [userId])
+  const current = me.data && me.data.userId === userId ? me.data.me : null
 
   return (
     <Ctx.Provider value={{
-      session, me: userId ? me.data : null, error: me.error, loading: me.loading,
-      reload: me.reload,
+      session, me: current, error: me.error, loading: me.loading, reload: me.reload,
     }}>
       {children}
     </Ctx.Provider>

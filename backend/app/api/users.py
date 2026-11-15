@@ -46,6 +46,6 @@ def decide_claim(user_id):
             raise ApiError(f"{record.name} is already linked to another account.", 409)
         user.instructor = record
     else:
-        user.instructor = Instructor(name=user.name, email=user.email, preferred_days=[])
+        user.instructor = Instructor(name=user.name, email=user.email)
     commit()
     return jsonify(user_json(user))

@@ -1,7 +1,6 @@
 """Chronos data model.
 
-Mirrors the schema in CHRONOS_CONTEXT.md. Auth (User) is deliberately absent -
-deferred out of v1 per the 2026-09-02 supervisor meeting.
+Mirrors the schema in CHRONOS_CONTEXT.md.
 """
 
 from datetime import datetime, timezone
@@ -130,15 +129,15 @@ class Instructor(db.Model):
     name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(200))
 
-    # Soft preferences.
-    prefer_morning = db.Column(db.Boolean, nullable=False, default=False)   # S1
-    preferred_days = db.Column(ARRAY(db.Integer), nullable=False, default=list)  # S2
-
     availabilities = db.relationship(
         "InstructorAvailability", back_populates="instructor",
         cascade="all, delete-orphan", passive_deletes=True,
     )
-    courses = db.relationship("Course", back_populates="instructor")
+    course_links = db.relationship("CourseInstructor", back_populates="instructor")
+
+    @property
+    def courses(self):
+        return [link.course for link in self.course_links]
 
     @property
     def available_slot_ids(self):
@@ -210,6 +209,11 @@ class User(db.Model):
 class Course(db.Model):
     __tablename__ = "course"
     __table_args__ = (
+        # One course per code, whatever the spelling: CSC499 = csc-499 = "CSC 499".
+        # The expression is code_key() in app/duplicates.py.
+        db.Index("uq_course_code_key",
+                 db.text("upper(regexp_replace(code, '[^A-Za-z0-9]', '', 'g'))"),
+                 unique=True),
         db.CheckConstraint("expected_students > 0", name="ck_course_students_positive"),
         db.CheckConstraint("duration_hours > 0", name="ck_course_duration_positive"),
         db.CheckConstraint("classes_per_week > 0", name="ck_course_classes_positive"),
@@ -222,9 +226,6 @@ class Course(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     code = db.Column(db.String(50), nullable=False, unique=True)
     name = db.Column(db.String(200), nullable=False)
-    instructor_id = db.Column(
-        db.Integer, db.ForeignKey("instructor.id", ondelete="RESTRICT"), nullable=False
-    )
     # A course meets classes_per_week times; each class is one continuous
     # block of duration_hours.
     duration_hours = db.Column(db.Integer, nullable=False, default=1)
@@ -233,11 +234,20 @@ class Course(db.Model):
     expected_students = db.Column(db.Integer, nullable=False)
     session_type = db.Column(db.String(20), nullable=False, default="lecture")
 
-    instructor = db.relationship("Instructor", back_populates="courses")
+    # Everyone who teaches the course; a class needs all of them free.
+    instructor_links = db.relationship(
+        "CourseInstructor", back_populates="course",
+        cascade="all, delete-orphan", passive_deletes=True,
+    )
     equipment_requirements = db.relationship(
         "CourseEquipmentRequirement", back_populates="course",
         cascade="all, delete-orphan", passive_deletes=True,
     )
+
+    @property
+    def instructors(self):
+        return sorted((link.instructor for link in self.instructor_links),
+                      key=lambda i: (i.name, i.id))
 
     @property
     def essential_equipment_ids(self):
@@ -251,6 +261,54 @@ class Course(db.Model):
 
     def __repr__(self):
         return f"<Course {self.code}>"
+
+
+class CourseInstructor(db.Model):
+    """An instructor teaching a course, with their preferences for that course."""
+
+    __tablename__ = "course_instructor"
+
+    course_id = db.Column(
+        db.Integer, db.ForeignKey("course.id", ondelete="CASCADE"), primary_key=True
+    )
+    instructor_id = db.Column(
+        db.Integer, db.ForeignKey("instructor.id", ondelete="RESTRICT"), primary_key=True
+    )
+    # Soft preferences.
+    prefer_morning = db.Column(db.Boolean, nullable=False, default=False,
+                               server_default="false")                      # S1
+    preferred_days = db.Column(ARRAY(db.Integer), nullable=False, default=list,
+                               server_default="{}")                         # S2
+
+    course = db.relationship("Course", back_populates="instructor_links")
+    instructor = db.relationship("Instructor", back_populates="course_links")
+
+
+class CourseChangeRequest(db.Model):
+    """An instructor's edit of a course, waiting for a coordinator."""
+
+    __tablename__ = "course_change_request"
+    __table_args__ = (
+        db.CheckConstraint("status in ('pending', 'approved', 'rejected')",
+                           name="ck_course_change_request_status"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_id = db.Column(
+        db.Integer, db.ForeignKey("course.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False)
+    # Only the fields that differ, as a coordinator edit would send them.
+    # See app/api/change_requests.py.
+    changes = db.Column(db.JSON, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="pending",
+                       server_default="pending")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+    decided_at = db.Column(db.DateTime(timezone=True))
+    decided_by_id = db.Column(db.Integer, db.ForeignKey("app_user.id", ondelete="SET NULL"))
+
+    course = db.relationship("Course")
+    user = db.relationship("User", foreign_keys=[user_id])
 
 
 class CourseEquipmentRequirement(db.Model):

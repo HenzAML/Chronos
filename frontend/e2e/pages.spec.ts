@@ -49,7 +49,7 @@ test('instructors: widening availability removes the availability reason', async
   await signInAsCoordinator(page)
   await page.goto('/instructors')
   const row = page.getByRole('row').filter({ hasText: 'Dr. Demo Gaps' })
-  await expect(row.getByRole('cell').nth(4)).toHaveText('4')
+  await expect(row.getByRole('cell').nth(2)).toHaveText('4')
 
   await row.getByRole('button', { name: 'Edit' }).click()
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) {
@@ -58,21 +58,20 @@ test('instructors: widening availability removes the availability reason', async
   }
   await expect(page.getByText('Availability — 30 slot(s) selected')).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(row.getByRole('cell').nth(4)).toHaveText('30')
+  await expect(row.getByRole('cell').nth(2)).toHaveText('30')
 
   const result = await generate(page)
   await expect(result).toContainText(/\d+ of 93 classes left out/)
   await expect(leftOut(result, 'DEMO904').getByText('Instructor availability')).toHaveCount(0)
 })
 
-test('instructors: create with preferences, then delete', async ({ page }) => {
+test('instructors: create with availability, then delete', async ({ page }) => {
   seed('--tight')
   await signInAsCoordinator(page)
   await page.goto('/instructors')
   await page.getByRole('button', { name: 'New instructor' }).click()
   await page.getByLabel('Name').fill('Dr. E2E Tester')
   await page.getByLabel('Email').fill('e2e@example.com')
-  await page.getByLabel('Prefers mornings (before 12:00)').check()
   await page.getByRole('button', { name: 'Mon 9:00', exact: true }).click()
   await page.getByRole('button', { name: 'Mon 10:00', exact: true }).click()
   // Clicking a group's caption must not press a control inside it.
@@ -81,8 +80,7 @@ test('instructors: create with preferences, then delete', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
 
   const row = page.getByRole('row').filter({ hasText: 'Dr. E2E Tester' })
-  await expect(row.getByRole('cell').nth(2)).toHaveText('Yes')
-  await expect(row.getByRole('cell').nth(4)).toHaveText('2')
+  await expect(row.getByRole('cell').nth(2)).toHaveText('2')
 
   page.once('dialog', (d) => d.accept())
   await row.getByRole('button', { name: 'Delete' }).click()

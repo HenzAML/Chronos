@@ -1,13 +1,17 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api/client'
+import {
+  CourseFields, MatchWarning, PrefsEditor, blankCourse, blocksSave, draftOf, useMatches,
+} from '../components/course'
+import type { CourseDraft } from '../components/course'
 import { useAsync } from '../components/useAsync'
 import { ConfirmButton, Empty, ErrorBox, Field, Modal, Spinner } from '../components/ui'
-import { SESSION_TYPES } from '../types'
-import type { Course, Equipment, Instructor, SessionType } from '../types'
+import { DAY_NAMES, SESSION_TYPES } from '../types'
+import type { Course, Equipment, Instructor, SessionType, TeacherInput } from '../types'
 
 interface Data { courses: Course[]; instructors: Instructor[]; equipment: Equipment[] }
-type Req = { equipment_id: number; is_essential: boolean }
-type Draft = Partial<Omit<Course, 'equipment_requirements'>> & { equipment_requirements: Req[] }
+type Teacher = Required<TeacherInput>
+interface Editing { draft: CourseDraft; teachers: Teacher[]; original?: Course }
 
 export default function Courses() {
   const { data, error, loading, reload } = useAsync<Data>(async () => {
@@ -16,11 +20,18 @@ export default function Courses() {
     ])
     return { courses, instructors, equipment }
   }, [])
-  const [editing, setEditing] = useState<Draft | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
   const [formError, setFormError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState<'' | SessionType>('')
   const [query, setQuery] = useState('')
+
+  // Only a new course, or a changed code or name, can collide with another.
+  const draft = editing?.draft
+  const renamed = !!draft && (!editing.original
+    || draft.code.trim() !== editing.original.code || draft.name.trim() !== editing.original.name)
+  const matches = useMatches(draft?.code ?? '', draft?.name ?? '', renamed, draft?.id)
 
   const visible = useMemo(() => {
     const list = data?.courses ?? []
@@ -34,36 +45,29 @@ export default function Courses() {
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return null
 
-  const blank = (): Draft => ({
-    code: '', name: '', expected_students: 30, duration_hours: 1, classes_per_week: 1,
-    session_type: 'lecture',
-    instructor_id: data.instructors[0]?.id,
-    equipment_requirements: [],
+  function open(next: Editing) {
+    setFormError(null); setConfirmed(false); setEditing(next)
+  }
+
+  const openNew = () => open({
+    draft: blankCourse(),
+    teachers: data!.instructors.slice(0, 1)
+      .map((i) => ({ instructor_id: i.id, prefer_morning: false, preferred_days: [] })),
   })
 
-  function openEdit(c: Course) {
-    setFormError(null)
-    setEditing({
-      ...c,
-      equipment_requirements: (c.equipment_requirements ?? [])
-        .map((r) => ({ equipment_id: r.equipment_id, is_essential: r.is_essential })),
-    })
-  }
+  const openEdit = (c: Course) => open({
+    draft: draftOf(c), original: c,
+    teachers: c.instructors.map((i) => ({
+      instructor_id: i.id, prefer_morning: i.prefer_morning, preferred_days: i.preferred_days,
+    })),
+  })
 
   async function save() {
     if (!editing) return
     setBusy(true); setFormError(null)
-    const payload = {
-      code: editing.code, name: editing.name,
-      instructor_id: editing.instructor_id,
-      expected_students: editing.expected_students,
-      duration_hours: editing.duration_hours,
-      classes_per_week: editing.classes_per_week,
-      session_type: editing.session_type,
-      equipment_requirements: editing.equipment_requirements,
-    }
+    const payload = { ...editing.draft, instructors: editing.teachers, confirm_similar: confirmed }
     try {
-      if (editing.id) await api.courses.update(editing.id, payload)
+      if (editing.draft.id) await api.courses.update(editing.draft.id, payload)
       else await api.courses.create(payload)
       setEditing(null); reload()
     } catch (e) { setFormError(e) } finally { setBusy(false) }
@@ -73,30 +77,16 @@ export default function Courses() {
     try { await api.courses.remove(id); reload() } catch (e) { setFormError(e) }
   }
 
-  function reqFor(d: Draft, eqId: number) {
-    return d.equipment_requirements.find((r) => r.equipment_id === eqId)
-  }
-
-  function setReq(eqId: number, mode: 'none' | 'preferred' | 'essential') {
-    if (!editing) return
-    const rest = editing.equipment_requirements.filter((r) => r.equipment_id !== eqId)
-    const next = mode === 'none' ? rest
-      : [...rest, { equipment_id: eqId, is_essential: mode === 'essential' }]
-    setEditing({ ...editing, equipment_requirements: next })
-  }
+  const nameOf = (id: number) => data.instructors.find((i) => i.id === id)?.name ?? `#${id}`
+  const setTeachers = (teachers: Teacher[]) => editing && setEditing({ ...editing, teachers })
 
   return (
     <>
       <header className="page-head">
         <div><h1>Courses</h1><p className="muted">{data.courses.length} in the catalogue.</p></div>
-        <button className="btn btn-primary"
-          onClick={() => { setFormError(null); setEditing(blank()) }}
-          disabled={!data.instructors.length}>New course</button>
+        <button className="btn btn-primary" onClick={openNew}>New course</button>
       </header>
 
-      {!data.instructors.length && (
-        <div className="alert alert-warn">Add an instructor before creating courses.</div>
-      )}
       {formError != null && !editing && <ErrorBox error={formError} />}
 
       <div className="toolbar">
@@ -114,7 +104,7 @@ export default function Courses() {
         <table className="table">
           <thead>
             <tr><th>Code</th><th>Name</th><th>Type</th><th>Classes</th><th>Students</th>
-                <th>Instructor</th><th>Equipment</th><th /></tr>
+                <th>Instructors</th><th>Equipment</th><th /></tr>
           </thead>
           <tbody>
             {visible.map((c) => (
@@ -124,7 +114,16 @@ export default function Courses() {
                 <td><span className={`chip type-${c.session_type}`}>{c.session_type}</span></td>
                 <td>{c.classes_per_week > 1 ? `${c.classes_per_week} × ` : ''}{c.duration_hours}h</td>
                 <td>{c.expected_students}</td>
-                <td>{c.instructor?.name ?? <span className="muted">—</span>}</td>
+                <td>
+                  {c.instructors.length === 0 && <span className="badge badge-warn">none</span>}
+                  {c.instructors.map((i) => (
+                    <div key={i.id} title={[
+                      i.prefer_morning ? 'prefers mornings' : '',
+                      i.preferred_days.length
+                        ? `prefers ${i.preferred_days.map((d) => DAY_NAMES[d]).join(', ')}` : '',
+                    ].filter(Boolean).join('; ') || 'no preferences'}>{i.name}</div>
+                  ))}
+                </td>
                 <td>
                   <div className="chips">
                     {(c.equipment_requirements ?? []).map((r) => (
@@ -148,68 +147,47 @@ export default function Courses() {
       )}
 
       {editing && (
-        <Modal title={editing.id ? `Edit ${editing.code}` : 'New course'}
+        <Modal title={editing.original ? `Edit ${editing.original.code}` : 'New course'}
           onClose={() => setEditing(null)} wide>
           {formError != null && <ErrorBox error={formError} />}
-          <div className="form-grid">
-            <Field label="Code"><input className="input" value={editing.code ?? ''}
-              onChange={(e) => setEditing({ ...editing, code: e.target.value })} /></Field>
-            <Field label="Name"><input className="input" value={editing.name ?? ''}
-              onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></Field>
-            <Field label="Session type" hint="Matched against room suitability (S4).">
-              <select className="select" value={editing.session_type}
-                onChange={(e) => setEditing({ ...editing, session_type: e.target.value as SessionType })}>
-                {SESSION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </Field>
-            <Field label="Expected students"><input className="input" type="number" min={1}
-              value={editing.expected_students ?? 0}
-              onChange={(e) => setEditing({ ...editing, expected_students: Number(e.target.value) })} /></Field>
-            <Field label="Class length (hours)" hint="One continuous block, same room.">
-              <input className="input" type="number" min={1} max={12}
-                value={editing.duration_hours ?? 1}
-                onChange={(e) => setEditing({ ...editing, duration_hours: Number(e.target.value) })} />
-            </Field>
-            <Field label="Classes per week" hint="More than one: each on a different day.">
-              <input className="input" type="number" min={1} max={5}
-                value={editing.classes_per_week ?? 1}
-                onChange={(e) => setEditing({ ...editing, classes_per_week: Number(e.target.value) })} />
-            </Field>
-            <Field label="Instructor">
-              <select className="select" value={editing.instructor_id ?? ''}
-                onChange={(e) => setEditing({ ...editing, instructor_id: Number(e.target.value) })}>
-                {data.instructors.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </select>
-            </Field>
-          </div>
+          <CourseFields draft={editing.draft} equipment={data.equipment}
+            onChange={(d) => setEditing({ ...editing, draft: d })}>
+            <MatchWarning matches={matches} confirmed={confirmed} onConfirm={setConfirmed} />
+          </CourseFields>
 
-          <Field group label="Equipment requirements"
-            hint="Essential is enforced as a hard constraint (H6): a class with no suitable room is left out of the schedule. Preferred only adds soft penalty S3.">
-            <table className="table table-tight">
-              <thead><tr><th>Item</th><th>Not needed</th><th>Preferred</th><th>Essential</th></tr></thead>
-              <tbody>
-                {data.equipment.map((eq) => {
-                  const r = reqFor(editing, eq.id)
-                  const mode = !r ? 'none' : r.is_essential ? 'essential' : 'preferred'
-                  return (
-                    <tr key={eq.id}>
-                      <td>{eq.name}</td>
-                      {(['none', 'preferred', 'essential'] as const).map((m) => (
-                        <td key={m} className="center">
-                          <input type="radio" name={`eq-${eq.id}`} checked={mode === m}
-                            onChange={() => setReq(eq.id, m)} />
-                        </td>
-                      ))}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+          <Field group label="Instructors"
+            hint="A class needs all of them free at the same time. Preferences are soft (S1, S2) and belong to this course only.">
+            {editing.teachers.length === 0 && (
+              <p className="muted">Nobody: the course is left out of the schedule until someone teaches it.</p>
+            )}
+            {editing.teachers.map((t) => (
+              <div key={t.instructor_id} className="teacher-row">
+                <strong>{nameOf(t.instructor_id)}</strong>
+                <PrefsEditor value={t} onChange={(p) => setTeachers(editing.teachers.map(
+                  (x) => (x.instructor_id === t.instructor_id ? { ...x, ...p } : x)))} />
+                <button type="button" className="btn btn-sm"
+                  aria-label={`Remove ${nameOf(t.instructor_id)}`}
+                  onClick={() => setTeachers(
+                    editing.teachers.filter((x) => x.instructor_id !== t.instructor_id))}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <select className="select" aria-label="Add instructor" value=""
+              onChange={(e) => setTeachers([...editing.teachers, {
+                instructor_id: Number(e.target.value), prefer_morning: false, preferred_days: [],
+              }])}>
+              <option value="">Add an instructor…</option>
+              {data.instructors
+                .filter((i) => !editing.teachers.some((t) => t.instructor_id === i.id))
+                .map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+            </select>
           </Field>
 
           <div className="modal-actions">
             <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
-            <button className="btn btn-primary" onClick={save} disabled={busy}>
+            <button className="btn btn-primary" onClick={save}
+              disabled={busy || blocksSave(matches, confirmed)}>
               {busy ? 'Saving…' : 'Save'}
             </button>
           </div>

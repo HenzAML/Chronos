@@ -19,7 +19,7 @@ def setup_campus(client, hours=(9, 10, 11), rooms=1):
 
 def add_course(client, code, teacher, **extra):
     return post(client, "/courses", {
-        "code": code, "name": f"Course {code}", "instructor_id": teacher["id"],
+        "code": code, "name": f"Course {code}", "instructor_ids": [teacher["id"]],
         "expected_students": 30, **extra})
 
 

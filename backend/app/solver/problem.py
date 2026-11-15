@@ -32,9 +32,16 @@ class Slot:
 class SolverInstructor:
     id: int
     name: str
-    prefer_morning: bool
-    preferred_days: FrozenSet[int]
     available_slot_ids: FrozenSet[int]
+
+
+@dataclass(frozen=True)
+class Teacher:
+    """One instructor of a course, with their preferences for that course."""
+
+    instructor_id: int
+    prefer_morning: bool = False
+    preferred_days: FrozenSet[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -54,13 +61,17 @@ class SolverCourse:
     id: int
     code: str
     name: str
-    instructor_id: int
+    teachers: Tuple[Teacher, ...]       # a class needs every one of them free
     expected_students: int
     session_type: str
     duration_hours: int
     essential_equipment_ids: FrozenSet[int]
     preferred_equipment_ids: FrozenSet[int]
     classes_per_week: int = 1
+
+    @property
+    def instructor_ids(self) -> Tuple[int, ...]:
+        return tuple(t.instructor_id for t in self.teachers)
 
 
 @dataclass(frozen=True)
@@ -114,8 +125,10 @@ class Problem:
     def __post_init__(self):
         self._slot_at = {(s.day, s.hour): s for s in self.slots}
 
-    def instructor_of(self, course: SolverCourse) -> SolverInstructor:
-        return self.instructors[course.instructor_id]
+    def instructors_of(self, course: SolverCourse) -> List[SolverInstructor]:
+        """The course's instructors; empty when it has none or one is unknown."""
+        found = [self.instructors.get(i) for i in course.instructor_ids]
+        return [] if None in found else found
 
     def block(self, start: Slot, hours: int):
         """The consecutive slots a class of this length covers, or None."""
@@ -132,15 +145,15 @@ class Problem:
         ]
 
     def blocks_for(self, course: SolverCourse, toggles: "Toggles") -> List[List[Slot]]:
-        """Every block of the course's length the instructor can teach (H5)."""
-        inst = self.instructors.get(course.instructor_id)
-        if inst is None:
+        """Every block of the course's length all its instructors can teach (H5)."""
+        insts = self.instructors_of(course)
+        if not insts:
             return []
         out = []
         for start in self.slots:
             block = self.block(start, course.duration_hours)
-            if block and (not toggles.h5_availability
-                          or all(s.id in inst.available_slot_ids for s in block)):
+            if block and (not toggles.h5_availability or all(
+                    s.id in i.available_slot_ids for i in insts for s in block)):
                 out.append(block)
         return out
 
@@ -170,8 +183,6 @@ def load_problem(session) -> Problem:
         instructors[i.id] = SolverInstructor(
             id=i.id,
             name=i.name,
-            prefer_morning=i.prefer_morning,
-            preferred_days=frozenset(i.preferred_days or ()),
             available_slot_ids=frozenset(i.available_slot_ids),
         )
 
@@ -188,7 +199,10 @@ def load_problem(session) -> Problem:
     for c in session.query(Course).order_by(Course.code).all():
         courses.append(SolverCourse(
             id=c.id, code=c.code, name=c.name,
-            instructor_id=c.instructor_id,
+            teachers=tuple(
+                Teacher(link.instructor_id, link.prefer_morning,
+                        frozenset(link.preferred_days or ()))
+                for link in sorted(c.instructor_links, key=lambda x: x.instructor_id)),
             expected_students=c.expected_students,
             session_type=c.session_type,
             duration_hours=c.duration_hours,

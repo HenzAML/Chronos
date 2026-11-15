@@ -3,6 +3,8 @@
 from app.solver import solve
 from app.solver.problem import Toggles
 
+from app.solver.problem import Teacher
+
 from tests.builders import course, inst, make_slots, problem, room
 
 
@@ -146,10 +148,9 @@ def test_placing_more_classes_beats_a_better_preference_score():
     p = problem(
         [course(1, code="X", instructor_id=1, duration=2),
          course(2, code="Y", instructor_id=2, duration=2),
-         course(3, code="Z", instructor_id=3, duration=2)],
+         course(3, code="Z", instructor_id=3, duration=2, prefer_morning=True)],
         [room(1)], slots,
-        [inst(1, slots[1:3]), inst(2, slots[0:2]),
-         inst(3, slots[2:4], prefer_morning=True)],
+        [inst(1, slots[1:3]), inst(2, slots[0:2]), inst(3, slots[2:4])],
     )
     result = solve(p)
 
@@ -161,8 +162,8 @@ def test_placing_more_classes_beats_a_better_preference_score():
 def test_morning_preference_counts_any_hour_from_noon():
     # Block 11-13 touches 12:00, so it breaks the preference; 09-11 does not.
     slots = make_slots({0: [11, 12], 1: [9, 10]})
-    p = problem([course(1, duration=2)], [room(1)], slots,
-                [inst(1, slots, prefer_morning=True)])
+    p = problem([course(1, duration=2, prefer_morning=True)], [room(1)], slots,
+                [inst(1, slots)])
     result = solve(p)
 
     assert placed(result) == {(1, 1): (1, slots[2].id, 2)}
@@ -206,7 +207,7 @@ def test_crowded_week_has_no_double_booking_and_respects_availability():
     result = solve(p, time_limit_seconds=10)
 
     by_id = {s.id: s for s in slots}
-    teacher_of = {c.id: c.instructor_id for c in courses}
+    teacher_of = {c.id: c.instructor_ids[0] for c in courses}
     room_hours, teacher_hours, course_days = set(), set(), set()
     for pl in result.placements:
         start = by_id[pl.slot_id]
@@ -224,3 +225,79 @@ def test_crowded_week_has_no_double_booking_and_respects_availability():
     assert result.status == "partial"
     assert len(result.placements) + len(result.unscheduled) == result.class_count
     assert all(u.message and u.code != "time_limit" for u in result.unscheduled)
+
+
+# ---- several instructors per course, preferences per course ----------------
+
+def together(*instructor_ids):
+    return [Teacher(i) for i in instructor_ids]
+
+
+def test_co_taught_class_is_placed_where_every_instructor_is_free():
+    slots = make_slots({0: [9, 10, 11]})
+    p = problem([course(1, teachers=together(1, 2))], [room(1)], slots,
+                [inst(1, slots[:2]), inst(2, slots[1:])])       # both free at 10 only
+    result = solve(p)
+
+    assert placed(result) == {(1, 1): (1, slots[1].id, 1)}
+
+
+def test_co_taught_class_takes_the_time_of_every_instructor():
+    # One hour, two rooms. A needs Dr. 1 and Dr. 2; B needs Dr. 2: not both.
+    slots = make_slots({0: [9]})
+    p = problem(
+        [course(1, code="A", teachers=together(1, 2)), course(2, code="B", instructor_id=2)],
+        [room(1), room(2)], slots, [inst(1, slots), inst(2, slots)],
+    )
+    result = solve(p)
+
+    assert len(result.placements) == 1
+    [u] = result.unscheduled
+    assert u.code == "instructor_contention"
+    assert u.blockers[0]["kind"] == "instructor"
+
+
+def test_co_taught_class_with_no_common_time_names_everyone():
+    slots = make_slots({0: [9, 10]})
+    p = problem([course(1, code="CS101", teachers=together(1, 2))], [room(1)], slots,
+                [inst(1, slots[:1], name="Dr. Anong"), inst(2, slots[1:], name="Dr. Somchai")])
+    result = solve(p)
+
+    [u] = result.unscheduled
+    assert u.code == "availability"
+    assert "Dr. Anong and Dr. Somchai" in u.message
+    assert "never all available" in u.message
+
+
+def test_course_without_an_instructor_is_left_out_with_the_reason():
+    slots = make_slots({0: [9]})
+    result = solve(problem([course(1, code="CS101", teachers=[])], [room(1)], slots, []))
+
+    [u] = result.unscheduled
+    assert (u.code, u.message) == ("no_instructor", "CS101 has no instructor assigned.")
+
+
+def test_preferences_belong_to_the_course_not_the_instructor():
+    # Dr. 1 wants mornings for X only. One room, 09:00 and 13:00: X gets the morning.
+    slots = make_slots({0: [9, 13]})
+    p = problem(
+        [course(1, code="X", prefer_morning=True), course(2, code="Y")],
+        [room(1)], slots, [inst(1, slots)],
+    )
+    result = solve(p)
+
+    assert placed(result) == {(1, 1): (1, slots[0].id, 1), (2, 1): (1, slots[1].id, 1)}
+    assert result.soft_score == 0
+
+
+def test_each_instructor_of_a_class_counts_for_their_own_preference():
+    # Afternoon on Monday only. Dr. 1 wants mornings, Dr. 2 wants Tuesdays.
+    slots = make_slots({0: [13]})
+    teachers = [Teacher(1, prefer_morning=True), Teacher(2, preferred_days=frozenset({1}))]
+    p = problem([course(1, teachers=teachers)], [room(1)], slots,
+                [inst(1, slots), inst(2, slots)])
+    result = solve(p)
+
+    assert result.soft_score == 10 + 5
+    assert (result.penalty_breakdown["S1_morning_count"],
+            result.penalty_breakdown["S2_preferred_day_count"]) == (1, 1)

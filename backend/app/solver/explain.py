@@ -43,6 +43,11 @@ def _names(problem: Problem, equipment_ids) -> str:
     return ", ".join(sorted(problem.equipment_names.get(e, f"#{e}") for e in equipment_ids))
 
 
+def _people(insts) -> str:
+    names = [i.name for i in insts]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def _label(c: SolverCourse, class_index: int) -> str:
     return c.code if c.classes_per_week == 1 else f"{c.code} class {class_index}"
 
@@ -65,8 +70,8 @@ def explain(problem: Problem, toggles: Toggles, course: SolverCourse, class_inde
 
 def _structural(problem, toggles, c, class_index, rooms):
     who = _label(c, class_index)
-    inst = problem.instructors.get(c.instructor_id)
-    if inst is None:
+    insts = problem.instructors_of(c)
+    if not insts:
         return "no_instructor", f"{who} has no instructor assigned."
 
     if not rooms:
@@ -101,17 +106,25 @@ def _structural(problem, toggles, c, class_index, rooms):
         return "no_block", (
             f"{who} needs {hours} consecutive hours, but no day in the timetable has "
             f"{hours} time slots in a row.")
-    if not inst.available_slot_ids:
+    idle = [i for i in insts if not i.available_slot_ids]
+    if idle:
         return "availability", (
-            f"{who} is taught by {inst.name}, who has no available time slots.")
+            f"{who} is taught by {idle[0].name}, who has no available time slots.")
+    if len(insts) > 1:
+        span = "the same hour" if hours == 1 else f"the same {hours} hours in a row"
+        return "availability", (
+            f"{who} is taught by {_people(insts)}, who are never all available for "
+            f"{span}. Widen their availability or shorten the class.")
     return "availability", (
-        f"{who} needs {hours} consecutive hours, but {inst.name} is never available "
+        f"{who} needs {hours} consecutive hours, but {insts[0].name} is never available "
         f"for {hours} hours in a row. Widen their availability or shorten the class.")
 
 
 def _contention(problem, toggles, c, class_index, rooms, blocks, placements, proven):
     who = _label(c, class_index)
-    inst = problem.instructors[c.instructor_id]
+    insts = problem.instructors_of(c)
+    name = _people(insts)
+    is_, has = ("is", "has") if len(insts) == 1 else ("are", "have")
     courses = {x.id: x for x in problem.courses}
     room_codes = {r.id: r.code for r in problem.rooms}
     slot_of = {s.id: s for s in problem.slots}
@@ -126,7 +139,8 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
             own_days.add(start.day)
         for s in problem.block(start, p.duration_hours):
             room_busy[(p.room_id, s.id)] = p
-            inst_busy[(courses[p.course_id].instructor_id, s.id)] = p
+            for iid in courses[p.course_id].instructor_ids:
+                inst_busy[(iid, s.id)] = p
 
     hits: Dict[tuple, int] = {}     # (kind, placement identity) -> candidates blocked
     seen = {}
@@ -146,7 +160,10 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
             hits[(kind, pid)] = hits.get((kind, pid), 0) + 1
 
     for block in blocks:
-        teaching = others(inst_busy, inst.id, block) if toggles.h3_instructor_conflict else {}
+        teaching = {}
+        if toggles.h3_instructor_conflict:
+            for i in insts:
+                teaching.update(others(inst_busy, i.id, block))
         same_day = block[0].day in own_days
         if same_day:
             time_kinds.add("same_course_day")
@@ -202,17 +219,17 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
     if kinds == {"same_course_day"}:
         return "same_course_day", (
             f"{who} must be on a different day from the course's other class, and "
-            f"{inst.name} has no free time for it on another day. Widen their "
+            f"{name} {has} no free time for it on another day. Widen their "
             f"availability to a second day."), blockers
     if kinds == {"room"}:
         return "room_contention", (
             f"{who} needs {need} for {c.expected_students} students. {fits}, but "
-            f"whenever {inst.name} is available they are taken by: {listed('room')}. "
+            f"whenever {name} {is_} available they are taken by: {listed('room')}. "
             f"Free one of these rooms, add a suitable room, or widen "
-            f"{inst.name}'s availability."), blockers
+            f"{name}'s availability."), blockers
     if kinds == {"instructor"}:
         return "instructor_contention", (
-            f"{who} needs {need}, but {inst.name} is already teaching in every window "
+            f"{who} needs {need}, but {name} {is_} already teaching in every window "
             f"that fits: {listed('instructor')}. Widen their availability or assign "
             f"another instructor."), blockers
 
@@ -220,10 +237,10 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
     if "room" in kinds:
         parts.append(f"the rooms are taken by {listed('room')}")
     if "instructor" in kinds:
-        parts.append(f"{inst.name} is teaching {listed('instructor')}")
+        parts.append(f"{name} {is_} teaching {listed('instructor')}")
     if "same_course_day" in kinds:
         parts.append("the course's other class is already on that day")
     return "contention", (
         f"{who} needs {need} for {c.expected_students} students. {fits}, but in "
-        f"every window {inst.name} could teach it, " + "; or ".join(parts) + "."
+        f"every window {name} could teach it, " + "; or ".join(parts) + "."
     ), blockers

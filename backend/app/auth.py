@@ -52,6 +52,8 @@ def _user_for(claims):
         # user_metadata is whatever the person typed at sign-up: profile only.
         meta = claims.get("user_metadata") or {}
         email = str(claims.get("email") or "").strip().lower()
+        if not email:       # e.g. an anonymous Supabase sign-in
+            raise ApiError("This sign-in has no email address.", 403)
         user = User(
             auth_id=claims["sub"], email=email, role="instructor",
             name=(str(meta.get("name") or "").strip() or email or "New user")[:120],
@@ -64,7 +66,7 @@ def _user_for(claims):
         db.session.add(user)
     if (user.role == "instructor" and user.instructor_id is None
             and user.claim_instructor_id is None):
-        user.instructor = Instructor(name=user.name, email=user.email, preferred_days=[])
+        user.instructor = Instructor(name=user.name, email=user.email)
     if db.session.new or db.session.dirty:
         try:
             db.session.commit()

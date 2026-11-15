@@ -9,9 +9,10 @@ Decision variable
 Hard
     H1  sum_r sum_t x[class,r,t] <= 1                each class placed at most once
     H2  per room and hour, at most one covering block
-    H3  per instructor and hour, at most one covering block
+    H3  per instructor and hour, at most one covering block (a class counts
+        for every instructor of its course)
     H4  capacity(r) >= students(c)                   enforced by pruning
-    H5  instructor available for the whole block     enforced by pruning
+    H5  every instructor available for the block     enforced by pruning
     H6  essential(c) subset-of equipment(r)          enforced by pruning
     --  classes of one course fall on different days
 
@@ -70,11 +71,13 @@ class SolveResult:
 
 
 def _time_penalty(problem: Problem, c: SolverCourse, block: List[Slot]) -> Tuple[int, int]:
-    """(S1, S2) for a class in this block. S1 is charged once per class if any
-    hour of the block is at noon or later."""
-    inst = problem.instructor_of(c)
-    s1 = 1 if (inst.prefer_morning and block[-1].hour >= MORNING_END_HOUR) else 0
-    s2 = 1 if (inst.preferred_days and block[0].day not in inst.preferred_days) else 0
+    """(S1, S2) for a class in this block: one unit per instructor whose
+    preference for this course it breaks. S1: any hour of the block is at noon
+    or later."""
+    s1 = sum(1 for t in c.teachers
+             if t.prefer_morning and block[-1].hour >= MORNING_END_HOUR)
+    s2 = sum(1 for t in c.teachers
+             if t.preferred_days and block[0].day not in t.preferred_days)
     return s1, s2
 
 
@@ -138,7 +141,8 @@ def solve(
         by_course_day.setdefault((cid, block[0].day), []).append(var)
         for s in block:
             by_room_slot.setdefault((rid, s.id), []).append(var)
-            by_instructor_slot.setdefault((courses[cid].instructor_id, s.id), []).append(var)
+            for iid in courses[cid].instructor_ids:
+                by_instructor_slot.setdefault((iid, s.id), []).append(var)
 
     def at_most_one(groups):
         for group in groups.values():

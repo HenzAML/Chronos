@@ -1,19 +1,43 @@
 from flask import Blueprint, jsonify, request
 
+from app import duplicates
 from app.extensions import db
-from app.models import SESSION_TYPES, Course, CourseEquipmentRequirement, Equipment, Instructor
+from app.models import (
+    SESSION_TYPES, Course, CourseEquipmentRequirement, CourseInstructor, Equipment, Instructor,
+)
 from app.api.helpers import (
-    ApiError, as_int, body, commit, course_json, get_or_404, require,
+    ApiError, as_bool, as_id_list, as_int, body, commit, course_json, get_or_404, require,
 )
 
 bp = Blueprint("courses", __name__, url_prefix="/api/courses")
 
 
-def _apply(course, data):
-    if "code" in data:
-        course.code = str(data["code"]).strip()
-    if "name" in data:
-        course.name = str(data["name"]).strip()
+def check_duplicate(code, name, confirm_similar=False, exclude_id=None):
+    """409 when the course exists already, or looks like one that does."""
+    exact, similar = duplicates.find(code, name, exclude_id)
+    if exact:
+        raise ApiError(
+            f"This course already exists: {exact.code} — {exact.name}.", 409,
+            code="duplicate_course", courses=[course_json(exact)])
+    if similar and not confirm_similar:
+        raise ApiError(
+            "A similar course already exists. Check it is not the same one.", 409,
+            [f"{c.code} — {c.name}" for c in similar],
+            code="similar_course", courses=[course_json(c) for c in similar])
+
+
+def apply_fields(course, data):
+    """Everything on a course except who teaches it and its equipment."""
+    code = str(data.get("code", course.code) or "").strip()
+    name = str(data.get("name", course.name) or "").strip()
+    if not code or not name:
+        raise ApiError("Invalid value.", 422, ["'code' and 'name' cannot be empty."])
+    renamed = (course.id is None or name != course.name
+               or duplicates.code_key(code) != duplicates.code_key(course.code))
+    if renamed:
+        check_duplicate(code, name, bool(data.get("confirm_similar")), course.id)
+    course.code, course.name = code, name
+
     if "expected_students" in data:
         course.expected_students = as_int(data, "expected_students", minimum=1)
     if "duration_hours" in data:
@@ -26,13 +50,44 @@ def _apply(course, data):
             raise ApiError("Invalid value.", 422,
                            [f"'session_type' must be one of: {', '.join(SESSION_TYPES)}."])
         course.session_type = st
-    if "instructor_id" in data:
-        iid = as_int(data, "instructor_id", minimum=1)
+
+
+def apply_preferences(link, data):
+    """prefer_morning / preferred_days of one instructor for one course."""
+    if "prefer_morning" in data:
+        link.prefer_morning = bool(as_bool(data, "prefer_morning"))
+    if "preferred_days" in data:
+        days = as_id_list(data, "preferred_days") or []
+        if any(d < 0 or d > 6 for d in days):
+            raise ApiError("Invalid value.", 422,
+                           ["'preferred_days' entries must be between 0 and 6."])
+        link.preferred_days = sorted(set(days))
+
+
+def set_instructors(course, items):
+    """items: instructor ids, or {instructor_id, prefer_morning?, preferred_days?}.
+    An instructor who stays keeps their preferences unless new ones are given."""
+    if not isinstance(items, list):
+        raise ApiError("Invalid value.", 422, ["'instructors' must be a list."])
+    wanted = {}
+    for item in items:
+        data = item if isinstance(item, dict) else {"instructor_id": item}
+        iid = as_int(data, "instructor_id", minimum=1, required=True)
         get_or_404(Instructor, iid, "Instructor")
-        course.instructor_id = iid
+        wanted[iid] = data
+    current = {link.instructor_id: link for link in course.instructor_links}
+    for iid, link in current.items():
+        if iid not in wanted:
+            course.instructor_links.remove(link)
+    for iid, data in wanted.items():
+        link = current.get(iid)
+        if link is None:
+            link = CourseInstructor(instructor_id=iid, preferred_days=[])
+            course.instructor_links.append(link)
+        apply_preferences(link, data)
 
 
-def _set_requirements(course, items):
+def set_requirements(course, items):
     """items: [{equipment_id, is_essential}]"""
     if not isinstance(items, list):
         raise ApiError("Invalid value.", 422,
@@ -59,6 +114,33 @@ def _set_requirements(course, items):
             course_id=course.id, equipment_id=eid, is_essential=essential))
 
 
+def create_course(data, instructors):
+    """Shared by coordinators (any instructors) and instructors (themselves)."""
+    require(data, "code", "name", "expected_students")
+    course = Course(code="", name="")
+    apply_fields(course, data)
+    db.session.add(course)
+    db.session.flush()
+    set_instructors(course, instructors)
+    if data.get("equipment_requirements") is not None:
+        set_requirements(course, data["equipment_requirements"])
+    commit()
+    return course
+
+
+def update_course_from(course, data):
+    """Apply an edit: fields, and equipment when given. Not committed."""
+    apply_fields(course, data)
+    if data.get("equipment_requirements") is not None:
+        set_requirements(course, data["equipment_requirements"])
+
+
+def _instructor_items(data):
+    """`instructors` (with preferences) or the plain `instructor_ids`."""
+    items = data.get("instructors", data.get("instructor_ids"))
+    return items
+
+
 @bp.get("")
 def list_courses():
     q = db.session.query(Course)
@@ -67,8 +149,20 @@ def list_courses():
         q = q.filter(Course.session_type == session_type)
     instructor_id = request.args.get("instructor_id", type=int)
     if instructor_id:
-        q = q.filter(Course.instructor_id == instructor_id)
+        q = q.filter(Course.instructor_links.any(instructor_id=instructor_id))
     return jsonify([course_json(c) for c in q.order_by(Course.code).all()])
+
+
+@bp.get("/similar")
+def similar_courses():
+    """What a new course with this code and name would collide with."""
+    exact, similar = duplicates.find(
+        request.args.get("code", ""), request.args.get("name", ""),
+        request.args.get("exclude_id", type=int))
+    return jsonify({
+        "exact": course_json(exact) if exact else None,
+        "similar": [course_json(c) for c in similar],
+    })
 
 
 @bp.get("/<int:course_id>")
@@ -77,44 +171,31 @@ def get_course(course_id):
 
 
 @bp.post("")
-def create_course():
+def post_course():
     data = body()
-    require(data, "code", "name", "instructor_id", "expected_students")
-    course = Course(
-        code=str(data["code"]).strip(),
-        name=str(data["name"]).strip(),
-        instructor_id=as_int(data, "instructor_id", minimum=1),
-        expected_students=as_int(data, "expected_students", minimum=1),
-    )
-    _apply(course, data)
-    db.session.add(course)
-    db.session.flush()
-    if data.get("equipment_requirements") is not None:
-        _set_requirements(course, data["equipment_requirements"])
-    commit()
-    return jsonify(course_json(course)), 201
+    return jsonify(course_json(create_course(data, _instructor_items(data) or []))), 201
 
 
 @bp.patch("/<int:course_id>")
-def update_course(course_id):
+def patch_course(course_id):
     course = get_or_404(Course, course_id, "Course")
     data = body()
-    _apply(course, data)
-    if data.get("equipment_requirements") is not None:
-        _set_requirements(course, data["equipment_requirements"])
+    update_course_from(course, data)
+    if _instructor_items(data) is not None:
+        set_instructors(course, _instructor_items(data))
     commit()
     return jsonify(course_json(course))
 
 
 @bp.put("/<int:course_id>/requirements")
-def set_requirements(course_id):
+def put_requirements(course_id):
     course = get_or_404(Course, course_id, "Course")
     data = body()
     items = data.get("equipment_requirements")
     if items is None:
         raise ApiError("Missing required field(s).", 422,
                        ["'equipment_requirements' is required."])
-    _set_requirements(course, items)
+    set_requirements(course, items)
     commit()
     return jsonify(course_json(course))
 
