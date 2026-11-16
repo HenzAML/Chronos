@@ -62,5 +62,23 @@ createServer(async (req, res) => {
     return u ? send(200, session(u)) : fail('Invalid Refresh Token')
   }
   if (url.pathname === '/auth/v1/logout') return send(204)
+  // Also a stand-in for the language model behind "Fix with AI": it opens the
+  // whole week for the instructors of classes left out for availability, tries
+  // that once, then submits it. The server decides what the plan really is.
+  if (url.pathname === '/api/v1/chat/completions') {
+    const call = (name, args) => send(200, { choices: [{ message: {
+      role: 'assistant', content: null,
+      tool_calls: [{ id: name, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+    } }] })
+    if (!data.tools) return send(200, { choices: [{ message: { role: 'assistant', content: null } }] })
+    const facts = JSON.parse(data.messages[1].content)
+    const slot_ids = facts.time_slots.map((s) => s.id)
+    const ids = new Set(facts.left_out.filter((u) => u.reason === 'availability')
+      .flatMap((u) => u.instructors.map((i) => i.id)))
+    const changes = [...ids].map((instructor_id) => ({ type: 'add_availability', instructor_id, slot_ids }))
+    return data.messages.at(-1).role === 'tool'
+      ? call('submit_plan', { changes, explanation: `Scripted plan. Instructions: ${facts.coordinator_instructions.join('; ') || 'none'}` })
+      : call('try_changes', { changes })
+  }
   send(404, { msg: `fake-auth: no ${req.method} ${url.pathname}` })
 }).listen(Number(port), () => console.log(`fake auth on ${port}`))

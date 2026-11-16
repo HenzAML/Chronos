@@ -320,3 +320,26 @@ export interface RuleCheck {
   /** AI wording of the result; null when unavailable. */
   advice: string | null
 }
+
+// ---- the fixing agent (backend/app/agent.py) ----
+
+/** A change the agent may propose. Only these three kinds exist. */
+export type AgentChange = (
+  | { type: 'add_availability'; instructor_id: number; slot_ids: number[] }
+  | { type: 'set_weight'; name: string; value: number }
+  | { type: 'set_rule_weight'; rule_id: number; value: number }
+) & { label: string }
+
+interface PlanSide { placed: number; classes: number; soft_score: number }
+
+export interface AgentPlan {
+  before: PlanSide
+  /** With every proposed change, from a solver run. */
+  after: PlanSide
+  changes: AgentChange[]
+  /** Classes still left out with every change applied. */
+  left_out: { course_id: number; course_code: string; class_index: number; code: string; message: string }[]
+  explanation: string
+  /** What the agent tried on the way. */
+  steps: (PlanSide & { changes: string[] })[]
+}

@@ -74,6 +74,33 @@ Custom rules (2026-11-16, later the same day):
 - Not built: "must use this room", "at most N classes a day", student groups, free-form
   rules, a rule typed in plain words. A schedule does not record which rules it used.
 
+## Fix with AI: the fixing agent (built 2026-11-16, committed on `main`)
+
+The user's decisions: the agent investigates and shows a **plan to approve** (tick boxes,
+free-text instructions for a new plan); it may change **only instructor availability (H5)
+and soft constraints**; a **trial timetable first**, and the changes are applied only after
+the coordinator confirms; model **Gemini 3.8 Flash**.
+
+- `backend/app/agent.py`: tool loop (at most 8 model turns) with two tools, `try_changes`
+  (a real solve on a copy of the data) and `submit_plan`. Allowed changes, all checked by
+  `clean()`: `add_availability`, `set_weight`, `set_rule_weight` (soft rules only). The
+  plan's numbers come from solver runs; added slots the timetable does not use are removed
+  (one solve with a heavy preference against the added slots).
+- `backend/app/api/agent.py`: `POST /api/agent/plan` (saves nothing), `/trial` (saves a
+  schedule named "Trial: AI plan (not applied)", data untouched), `/apply` (saves the
+  changes, deletes the trial, generates "After AI plan"). Coordinator only.
+- `backend/app/ai.py` `chat()`: `OPENROUTER_AGENT_MODEL` (default
+  `google/gemini-3.8-flash`), `OPENROUTER_URL` (the browser tests point it at
+  `e2e/fake-auth.mjs`, which also plays a scripted model).
+- Website: "Fix with AI" next to "Find fixes" (`frontend/src/components/AgentPlan.tsx`).
+- One live run on the conflict seed: 86 → 90 of 93 placed in 21 s, four instructors asked
+  for 1-3 extra hours each. The three classes left need rooms or a shorter class, which the
+  agent may not change and says so.
+- The agent sends OpenRouter the left-out classes, their reasons, instructor names and
+  availability. "Do not touch Dr. X" is followed by the model, not enforced by the server.
+- Not built: changes to rooms, courses, hard rules or H2-H6 switches (the user excluded
+  them); a history of applied plans; streaming progress while the agent works.
+
 ## What was built on 2026-11-16 (all committed on `main`, nothing pushed)
 
 The user asked for four parts in order and then went to sleep ("do as much as you can

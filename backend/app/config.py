@@ -13,3 +13,8 @@ class Config:
     # AI wording for the rule check (app/ai.py). Without a key the check still works.
     OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
     OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL") or "anthropic/claude-haiku-5.5"
+    # The fixing agent (app/agent.py): needs a model that can call tools.
+    OPENROUTER_AGENT_MODEL = (os.environ.get("OPENROUTER_AGENT_MODEL")
+                              or "google/gemini-3.8-flash")
+    OPENROUTER_URL = (os.environ.get("OPENROUTER_URL")
+                      or "https://openrouter.ai/api/v1/chat/completions")

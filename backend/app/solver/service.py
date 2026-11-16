@@ -8,7 +8,7 @@ from typing import Optional
 from app.extensions import db
 from app.models import ConstraintConfig, CourseAssignment, Schedule
 from app.solver.cpsat import SolveResult, solve
-from app.solver.problem import Toggles, Weights, load_problem
+from app.solver.problem import Problem, Toggles, Weights, load_problem
 
 
 def generate_schedule(
@@ -17,19 +17,23 @@ def generate_schedule(
     weights: Optional[Weights] = None,
     toggles: Optional[Toggles] = None,
     persist: bool = True,
+    problem: Optional[Problem] = None,
 ) -> Schedule:
     """Run the solver and record the outcome as a Schedule row.
 
     Classes that cannot fit are left out and listed in Schedule.unscheduled with
     a reason each (status "partial"). A failed run is still persisted with a
     message, so the coordinator never gets silence.
+
+    `problem` replaces the data in the database: a trial with changes that are
+    not saved (same courses, rooms and slots, so the rows still link up).
     """
     cfg = ConstraintConfig.get()
     weights = weights or Weights.from_config(cfg)
     toggles = toggles or Toggles.from_config(cfg)
     limit = time_limit_seconds or cfg.solver_time_limit_seconds
 
-    problem = load_problem(db.session)
+    problem = problem or load_problem(db.session)
 
     schedule = Schedule(
         name=name,

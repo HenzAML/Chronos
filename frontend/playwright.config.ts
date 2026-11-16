@@ -27,8 +27,12 @@ export default defineConfig({
     {
       command: `"${PY}" -m flask --app wsgi run --port ${API_PORT}`,
       cwd: '../backend',
-      // No AI in tests: an empty key wins over the one in .env.
-      env: { DATABASE_URL: DB_URL, SUPABASE_JWT_SECRET: AUTH_SECRET, OPENROUTER_API_KEY: '' },
+      // No real AI in tests: these win over .env. The fake auth server also plays
+      // the language model (see e2e/fake-auth.mjs).
+      env: {
+        DATABASE_URL: DB_URL, SUPABASE_JWT_SECRET: AUTH_SECRET,
+        OPENROUTER_API_KEY: 'e2e', OPENROUTER_URL: `${AUTH_URL}/api/v1/chat/completions`,
+      },
       port: API_PORT,       // not a url: the database is created after the servers start
       reuseExistingServer: false,
     },

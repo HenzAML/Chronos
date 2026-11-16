@@ -157,6 +157,12 @@ verified fix. "Check this rule" runs the solver twice and OpenRouter (`backend/a
 `OPENROUTER_API_KEY`) only words the result. Design:
 `docs/superpowers/specs/2026-11-16-custom-rules-design.md`.
 
+**Fix with AI** (`backend/app/agent.py`, `api/agent.py`): when classes are left out, a
+language model (OpenRouter, `OPENROUTER_AGENT_MODEL`) tries changes with real solver runs
+and proposes a plan. It may only add instructor availability and change soft weights. The
+coordinator ticks changes, sees a trial timetable (`POST /agent/trial`), then applies
+(`POST /agent/apply`). Numbers always come from the solver.
+
 **Duplicate courses** (`backend/app/duplicates.py`): the same code after dropping case,
 spaces and punctuation (`CSC499` = `csc-499`) is refused, by the API and by a unique index.
 A nearly identical name, or the same number with a similar letter prefix (`CS499` / `CSC499`),

@@ -412,3 +412,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .chip .link-btn { padding: 0 2px; }
 .advice { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid currentColor; }
+
+/* ---- Fix with AI ---- */
+.agent-plan { display: grid; gap: 12px; color: var(--text); }
+.agent-plan p { margin: 0; }
+.agent-changes { display: grid; gap: 8px; border: 1px solid var(--line, #dde3ea); border-radius: 8px; padding: 10px 14px; }
+.agent-changes legend { font-weight: 600; padding: 0 6px; }
+.agent-note { display: grid; gap: 6px; justify-items: start; }
+.agent-note .field { width: 100%; }

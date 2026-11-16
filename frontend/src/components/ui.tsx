@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { REASON_LABELS } from '../types'
 import type { Fix, Unscheduled } from '../types'
+import AgentPlan from './AgentPlan'
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return <div className="state"><span className="spinner" />{label}</div>
@@ -87,6 +88,7 @@ export function UnscheduledList(
   const [fixes, setFixes] = useState<Fix[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [finding, setFinding] = useState(false)
+  const [agent, setAgent] = useState(false)
 
   async function findFixes() {
     setFinding(true)
@@ -105,9 +107,11 @@ export function UnscheduledList(
       {canFix && (
         <div className="fixes-bar">
           <button className="btn btn-sm" onClick={findFixes} disabled={finding}>Find fixes</button>
+          <button className="btn btn-sm" onClick={() => setAgent(true)}>Fix with AI</button>
           {finding && <Spinner label="Trying one change at a time…" />}
         </div>
       )}
+      {agent && <AgentPlan onClose={() => setAgent(false)} />}
       {error && <ErrorBox error={error} />}
       <ul className="unscheduled">
         {items.map((u) => (

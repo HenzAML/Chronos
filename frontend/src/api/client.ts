@@ -1,5 +1,5 @@
 import type {
-  ChangeRequest, ConstraintConfig, Course, CourseInput, CourseMatches, Equipment, Fix, Grid,
+  AgentChange, AgentPlan, ChangeRequest, ConstraintConfig, Course, CourseInput, CourseMatches, Equipment, Fix, Grid,
   Instructor, Me, MyCourse, Preferences, Role, Room, RoomInput, Rule, RuleCheck, RuleDraft,
   Schedule, TimeSlot,
 } from '../types'
@@ -144,6 +144,12 @@ export const api = {
     update: (id: number, b: RuleDraft | { enabled: boolean }) => patch<Rule>(`/rules/${id}`, b),
     remove: (id: number) => del(`/rules/${id}`),
     check: (b: RuleDraft) => post<RuleCheck>('/rules/check', b),
+  },
+
+  agent: {
+    plan: (instructions: string[]) => post<AgentPlan>('/agent/plan', { instructions }),
+    trial: (changes: AgentChange[]) => post<Schedule>('/agent/trial', { changes }),
+    apply: (changes: AgentChange[]) => post<Schedule>('/agent/apply', { changes }),
   },
 
   schedules: {
