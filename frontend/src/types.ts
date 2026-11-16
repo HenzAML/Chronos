@@ -165,7 +165,7 @@ export interface Unscheduled {
   code: string
   message: string
   blockers: {
-    kind: 'room' | 'instructor'
+    kind: 'room' | 'instructor' | 'rule'
     course_code: string
     class_index: number
     room_code: string
@@ -182,7 +182,7 @@ export interface Fix {
   course_id: number
   course_code: string
   class_index: number
-  kind: 'shorten' | 'widen_availability' | 'room_like' | 'new_room' | 'none'
+  kind: 'shorten' | 'widen_availability' | 'room_like' | 'new_room' | 'drop_rule' | 'none'
   message: string
   /** Classes placed after the change. */
   placed: number
@@ -198,6 +198,8 @@ export const REASON_LABELS: Record<string, string> = {
   room_contention: 'Rooms taken',
   instructor_contention: 'Instructor busy',
   contention: 'Rooms and instructor busy',
+  rule: 'Ruled out by your rule',
+  rule_contention: 'Kept apart by your rule',
   same_course_day: 'Needs another day',
   time_limit: 'Solver ran out of time',
 }
@@ -274,4 +276,47 @@ export type CourseInput =
 
 export type RoomInput = Partial<Omit<Room, 'equipment'>> & {
   equipment_ids?: number[]
+}
+
+// ---- the coordinator's own rules (backend/app/api/rules.py) ----
+
+export type RuleKind = 'forbid_times' | 'only_times' | 'different_days' | 'no_overlap'
+export type RuleTarget = 'all' | 'course' | 'instructor' | 'room' | 'session_type'
+
+export interface Rule {
+  id: number
+  name: string
+  kind: RuleKind
+  /** true: must hold. false: a preference charged `weight` when broken. */
+  hard: boolean
+  weight: number
+  enabled: boolean
+  target: RuleTarget
+  /** Ids of the target (session type names for that target); the courses to
+   *  keep apart for the two course-set kinds. */
+  ids: (number | string)[]
+  slot_ids: number[]
+  /** What `ids` stand for, for display. */
+  labels: string[]
+}
+
+export type RuleDraft = Pick<Rule, 'name' | 'kind' | 'hard' | 'weight' | 'target' | 'ids' | 'slot_ids'>
+  & { id?: number }
+
+interface CheckSide { placed: number; classes: number; soft_score: number; proven: boolean }
+
+/** What a rule would do, from two real solver runs. */
+export interface RuleCheck {
+  verdict: 'ok' | 'partly' | 'blocks' | 'no_effect'
+  summary: string
+  applies_to: number
+  /** Times the schedule with the rule breaks it (soft rules). */
+  broken: number
+  before: CheckSide
+  after: CheckSide
+  lost: { course_code: string; course_name: string; class_index: number; code: string; message: string }[]
+  /** false: a solve hit the time limit, numbers may be off by a class or two. */
+  certain: boolean
+  /** AI wording of the result; null when unavailable. */
+  advice: string | null
 }

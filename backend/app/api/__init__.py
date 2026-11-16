@@ -5,8 +5,8 @@ decides what each role may call.
 """
 
 from app.api import (
-    change_requests, constraints, courses, equipment, instructors, me, rooms, schedules,
-    timeslots, users,
+    change_requests, constraints, courses, equipment, instructors, me, rooms, rules,
+    schedules, timeslots, users,
 )
 from app.api.helpers import register_error_handlers
 from app.auth import guard
@@ -14,6 +14,7 @@ from app.auth import guard
 BLUEPRINTS = (
     courses.bp, instructors.bp, rooms.bp, equipment.bp,
     timeslots.bp, constraints.bp, schedules.bp, me.bp, users.bp, change_requests.bp,
+    rules.bp,
 )
 
 

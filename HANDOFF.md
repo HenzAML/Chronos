@@ -2,8 +2,9 @@
 
 Context for the next Claude session. Read this first, then `CHRONOS_CONTEXT.md` (project
 reference, kept up to date) and the two designs in `docs/superpowers/specs/`:
-`2026-11-14-partial-schedules-design.md` (solver) and
-`2026-11-16-rbac-instructor-portal-design.md` (login, roles, instructor screens).
+`2026-11-14-partial-schedules-design.md` (solver),
+`2026-11-16-rbac-instructor-portal-design.md` (login, roles, instructor screens) and
+`2026-11-16-custom-rules-design.md` (coordinators' own constraints, AI wording).
 
 ## What Chronos is
 
@@ -48,6 +49,30 @@ Login and roles (2026-11-16):
 - A sign-up whose email matches an existing instructor record links to it. Email
   confirmation is **off** (the user's choice), so that link waits for a coordinator.
 - Instructors see the full timetable, read-only.
+
+Custom rules (2026-11-16, later the same day):
+
+- Coordinators only. A form with fixed rule types; **no AI-written solver code**.
+- "Would this rule work" = a real solver run; the AI (OpenRouter) only words the result
+  and suggests. Nothing is saved until the coordinator presses Save.
+- The user said: **do not use the superpowers skills**; Matt Pocock's skills if needed.
+
+## Custom rules (built 2026-11-16, committed on `main`)
+
+- Table `rule`, migration `f6b7d8e9a0c1`. `backend/app/api/rules.py`: CRUD and
+  `POST /api/rules/check`. `backend/app/ai.py`: one OpenRouter call, no extra dependency.
+- Kinds: `forbid_times`, `only_times`, `different_days`, `no_overlap`; hard or soft.
+- Solver: `Problem.rules`; see the top of `solver/cpsat.py`. With no rules the model is the
+  one from before. `rule_violations()` counts breaches from a finished schedule.
+- Reasons `rule` and `rule_contention`; what-if fix `drop_rule`.
+- Website: "Your rules" panel on the Constraints page (`frontend/src/pages/Rules.tsx`).
+- `.env` holds `OPENROUTER_API_KEY` (the user's own key; git-ignored). Model:
+  `OPENROUTER_MODEL`, default `anthropic/claude-haiku-5.5`. That model thinks by default
+  and returned an empty answer until `reasoning: {enabled: false}` was sent.
+- The check sends course codes, instructor names (inside the reasons) and the rule to
+  OpenRouter. Tests never call it.
+- Not built: "must use this room", "at most N classes a day", student groups, free-form
+  rules, a rule typed in plain words. A schedule does not record which rules it used.
 
 ## What was built on 2026-11-16 (all committed on `main`, nothing pushed)
 
@@ -106,7 +131,8 @@ change the same table and the same solver code.
 ### Migrations added
 
 `c3e4a5b6d7f8` app_user → `d4f5b6c7e8a9` course_instructor + code key →
-`e5a6c7d8f9b0` course_change_request. Each new table has row level security on. Tested on a
+`e5a6c7d8f9b0` course_change_request → `f6b7d8e9a0c1` rule. Each new table has row level
+security on. Tested on a
 scratch local database seeded with the old schema: upgrade, solve (86/93, as before),
 downgrade, upgrade again, and `flask db check` reports no difference from the models.
 
@@ -118,7 +144,7 @@ downgrade, upgrade again, and `flask db check` reports no difference from the mo
 2. Supabase Dashboard > Authentication > Sign In / Providers > Email: switch **Confirm
    email** off (the choice made). Left on, sign-up says "check your email" and Supabase's
    built-in sender is tightly rate-limited.
-3. `PY -m flask --app wsgi db upgrade` — see "Not done" below: the three new migrations
+3. `PY -m flask --app wsgi db upgrade` — see "Not done" below: the four new migrations
    have NOT been run on the Supabase database.
 4. Start both servers, sign up on the website, then
    `PY scripts/make_coordinator.py <that email>` and reload the page.
@@ -137,7 +163,7 @@ downgrade, upgrade again, and `flask db check` reports no difference from the mo
 
 ```bash
 docker compose up -d                              # local Postgres: needed for tests only
-# .env: DATABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_KEY
+# .env: DATABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_KEY, OPENROUTER_API_KEY (optional)
 # backend/   (Windows: .venv/Scripts/python, else .venv/bin/python)
 PY -m pip install -r requirements.txt             # PyJWT[crypto] is new
 PY -m flask --app wsgi db upgrade
@@ -199,7 +225,8 @@ E2E_BROWSER=msedge npm run test:e2e               # PowerShell: $env:E2E_BROWSER
 
 1. User does the four setup steps above, reviews the new screens by hand, sends fixes.
 2. Pick a backend host and deploy (Vercel for the frontend).
-3. AI-written suggestions through OpenRouter, using the stored reasons and verified fixes.
+3. More AI wording through OpenRouter (the rule check has it; left-out classes and
+   verified fixes on the dashboard do not).
 4. Per-course priority: which classes to drop first when not all fit.
 
 ## How the user likes to work

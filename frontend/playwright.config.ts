@@ -27,7 +27,8 @@ export default defineConfig({
     {
       command: `"${PY}" -m flask --app wsgi run --port ${API_PORT}`,
       cwd: '../backend',
-      env: { DATABASE_URL: DB_URL, SUPABASE_JWT_SECRET: AUTH_SECRET },
+      // No AI in tests: an empty key wins over the one in .env.
+      env: { DATABASE_URL: DB_URL, SUPABASE_JWT_SECRET: AUTH_SECRET, OPENROUTER_API_KEY: '' },
       port: API_PORT,       // not a url: the database is created after the servers start
       reuseExistingServer: false,
     },

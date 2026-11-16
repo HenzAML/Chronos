@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import List
 
 from app.solver.cpsat import SolveResult, solve
-from app.solver.explain import Unscheduled, _names
+from app.solver.explain import Unscheduled, _names, restricting
 from app.solver.problem import Problem, SolverCourse, SolverRoom, Toggles, Weights
 
 MAX_CANDIDATES = 4      # re-solves per class
@@ -20,6 +20,7 @@ NO_ROOM = ("capacity", "essential_equipment", "capacity_and_equipment")
 ROOMS_HELD = ("room_contention", "contention")
 WIDEN = ("availability", "instructor_contention", "same_course_day") + ROOMS_HELD
 SHORTEN = ("no_block", "availability", "instructor_contention") + ROOMS_HELD
+RULED = ("rule", "rule_contention", "contention", "room_contention", "instructor_contention")
 
 
 def find_fixes(problem: Problem, previous: SolveResult, weights: Weights = Weights(),
@@ -34,7 +35,8 @@ def find_fixes(problem: Problem, previous: SolveResult, weights: Weights = Weigh
                  "class_index": u.class_index}
         c = courses.get(u.course_id)    # None if the course was deleted since the schedule
         found = False
-        for kind, target, message, changed in (_candidates(problem, c, u) if c else []):
+        for kind, target, message, changed in (
+                _candidates(problem, c, u, toggles) if c else []):
             if (kind, target) not in placed_after:
                 placed_after[(kind, target)] = {
                     (p.course_id, p.class_index) for p in solve(
@@ -50,9 +52,17 @@ def find_fixes(problem: Problem, previous: SolveResult, weights: Weights = Weigh
     return out
 
 
-def _candidates(problem: Problem, c: SolverCourse, u: Unscheduled) -> list:
+def _candidates(problem: Problem, c: SolverCourse, u: Unscheduled,
+                toggles: Toggles = Toggles()) -> list:
     """(kind, id of the thing changed, message, changed copy of the problem)."""
     out = []
+
+    if u.code in RULED:     # first: the list is cut at MAX_CANDIDATES
+        time, sets = restricting(problem, c, problem.rooms_for(c, toggles),
+                                 problem.blocks_for(c, toggles))
+        for rule in (time + sets)[:2]:
+            out.append(("drop_rule", rule.id, f'Switch off the rule "{rule.name}"',
+                        replace(problem, rules=[r for r in problem.rules if r != rule])))
 
     def add_room(kind, target, message, room):
         new_id = max(r.id for r in problem.rooms) + 1

@@ -13,8 +13,12 @@ from app.models import (
     Course,
     Instructor,
     Room,
+    Rule as RuleRow,
     TimeSlot,
 )
+
+TIME_KINDS = ("forbid_times", "only_times")         # limit when a class may be
+SET_KINDS = ("different_days", "no_overlap")        # keep chosen courses apart
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,43 @@ class SolverCourse:
 
 
 @dataclass(frozen=True)
+class Rule:
+    """A coordinator's own constraint. See the custom-rules design."""
+
+    id: int
+    name: str
+    kind: str                       # one of TIME_KINDS + SET_KINDS
+    hard: bool = True
+    weight: int = 5                 # soft rules only
+    target: str = "all"             # all | course | instructor | room | session_type
+    ids: FrozenSet = frozenset()    # ids of the target, or session type names
+    slot_ids: FrozenSet[int] = frozenset()      # time kinds only
+
+    def covers(self, course: "SolverCourse", room=None) -> bool:
+        """Does the rule apply to a class of this course (held in this room)?"""
+        if self.target == "all":
+            return True
+        if self.target == "course":
+            return course.id in self.ids
+        if self.target == "instructor":
+            return any(i in self.ids for i in course.instructor_ids)
+        if self.target == "session_type":
+            return course.session_type in self.ids
+        return room is not None and room.id in self.ids
+
+    def breaks(self, course: "SolverCourse", room, block) -> bool:
+        """Time kinds: would a class of this course in this room and block break it?"""
+        if not self.covers(course, room):
+            return False
+        inside = [s.id in self.slot_ids for s in block]
+        return any(inside) if self.kind == "forbid_times" else not all(inside)
+
+    def keys(self, block) -> list:
+        """Set kinds: what two classes must not share - the day, or each hour."""
+        return [block[0].day] if self.kind == "different_days" else [s.id for s in block]
+
+
+@dataclass(frozen=True)
 class Weights:
     """Soft-constraint weights (see CHRONOS_CONTEXT.md)."""
 
@@ -121,6 +162,7 @@ class Problem:
     rooms: List[SolverRoom]
     slots: List[Slot]
     equipment_names: Dict[int, str] = field(default_factory=dict)
+    rules: List[Rule] = field(default_factory=list)
 
     def __post_init__(self):
         self._slot_at = {(s.day, s.hour): s for s in self.slots}
@@ -156,6 +198,14 @@ class Problem:
                     s.id in i.available_slot_ids for i in insts for s in block)):
                 out.append(block)
         return out
+
+    def classes_under(self, rule: Rule) -> int:
+        """How many classes the rule can touch. 0: it applies to nothing."""
+        if rule.kind in SET_KINDS:
+            mine = [c for c in self.courses if c.id in rule.ids]
+            return sum(c.classes_per_week for c in mine) if len(mine) > 1 else 0
+        return sum(c.classes_per_week for c in self.courses
+                   if any(rule.covers(c, r) for r in self.rooms))
 
     @property
     def size(self) -> Tuple[int, int, int, int]:
@@ -214,7 +264,16 @@ def load_problem(session) -> Problem:
     from app.models import Equipment
     equipment_names = {e.id: e.name for e in session.query(Equipment).all()}
 
+    rules = [rule_from_row(r) for r in
+             session.query(RuleRow).filter_by(enabled=True).order_by(RuleRow.id).all()]
+
     return Problem(
         courses=courses, instructors=instructors, rooms=rooms,
-        slots=slots, equipment_names=equipment_names,
+        slots=slots, equipment_names=equipment_names, rules=rules,
     )
+
+
+def rule_from_row(r) -> Rule:
+    return Rule(id=r.id, name=r.name, kind=r.kind, hard=r.hard, weight=r.weight,
+                target=r.target, ids=frozenset(r.ids or ()),
+                slot_ids=frozenset(r.slot_ids or ()))

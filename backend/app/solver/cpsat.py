@@ -15,6 +15,8 @@ Hard
     H5  every instructor available for the block     enforced by pruning
     H6  essential(c) subset-of equipment(r)          enforced by pruning
     --  classes of one course fall on different days
+    --  the coordinator's own hard rules (problem.rules): time rules by
+        pruning, course-set rules as one at-most-one per day or hour
 
 H1 is "at most once", not "exactly once": the solver never answers INFEASIBLE.
 Classes that cannot fit are left out and explained (see explain.py).
@@ -26,6 +28,10 @@ always beats any preference gain. Among schedules placing the same number of
 classes the lowest soft score wins.
 
     penalty = w1*S1(c,t) + w2*S2(c,t) + w3*S3(c,r) + w4*S4(c,r)
+              + the weight of every soft time rule the option breaks
+
+A soft course-set rule costs its weight for each class beyond the first on a
+day (or hour); that is subtracted from the objective, and BIG covers it.
 """
 
 import time
@@ -35,7 +41,9 @@ from typing import Dict, List, Optional, Tuple
 from ortools.sat.python import cp_model
 
 from app.solver.explain import Unscheduled, explain
-from app.solver.problem import Problem, Slot, SolverCourse, SolverRoom, Toggles, Weights
+from app.solver.problem import (
+    SET_KINDS, TIME_KINDS, Problem, Slot, SolverCourse, SolverRoom, Toggles, Weights,
+)
 
 MORNING_END_HOUR = 12
 
@@ -64,6 +72,8 @@ class SolveResult:
     num_variables: int = 0
     pruned_triples: int = 0
     penalty_breakdown: Dict[str, int] = field(default_factory=dict)
+    # One entry per rule: id, name, hard, broken (times this schedule breaks it), cost.
+    rules: List[dict] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -112,6 +122,9 @@ def solve(
     options = {}                                        # course_id -> (rooms, blocks)
     class_count = 0
     total = 0
+    time_rules = [r for r in problem.rules if r.kind in TIME_KINDS]
+    hard_time = [r for r in time_rules if r.hard]
+    soft_time = [r for r in time_rules if not r.hard and r.weight]
 
     for c in problem.courses:
         rooms = problem.rooms_for(c, toggles)
@@ -124,8 +137,11 @@ def solve(
             s1, s2 = _time_penalty(problem, c, block)
             time_cost = weights.w1_morning * s1 + weights.w2_preferred_day * s2
             for r in rooms:
+                if any(rule.breaks(c, r, block) for rule in hard_time):
+                    continue
                 s3, s4 = _room_penalty(c, r)
-                cost = time_cost + weights.w3_equipment * s3 + weights.w4_room_type * s4
+                cost = (time_cost + weights.w3_equipment * s3 + weights.w4_room_type * s4
+                        + sum(rule.weight for rule in soft_time if rule.breaks(c, r, block)))
                 for k in range(1, c.classes_per_week + 1):
                     key = (c.id, k, r.id, block[0].id)
                     x[key] = model.NewBoolVar(f"x_{c.code}_{k}_{r.code}_{block[0].id}")
@@ -162,8 +178,31 @@ def solve(
     for (cid, k, _, _), p in penalties.items():
         worst[(cid, k)] = max(worst.get((cid, k), 0), p)
     big = sum(worst.values()) + 1
+
+    # ---- course-set rules: chosen courses apart by day or by hour -------
+    over_vars, over_costs = [], []
+    for rule in (r for r in problem.rules if r.kind in SET_KINDS):
+        groups: Dict[int, list] = {}
+        for (cid, _, _, tid), var in x.items():
+            if cid in rule.ids:
+                for key in rule.keys(blocks[(cid, tid)]):
+                    groups.setdefault(key, []).append(var)
+        if rule.hard:
+            at_most_one(groups)
+        elif rule.weight:
+            for group in groups.values():
+                if len(group) > 1:
+                    over = model.NewIntVar(0, len(group), f"over_{rule.id}")
+                    model.Add(over >= sum(group) - 1)
+                    over_vars.append(over)
+                    over_costs.append(-rule.weight)
+            # Worst case: every class of these courses on one day (or hour).
+            big += rule.weight * sum(
+                c.classes_per_week * (1 if rule.kind == "different_days" else c.duration_hours)
+                for c in problem.courses if c.id in rule.ids)
+
     model.Maximize(cp_model.LinearExpr.WeightedSum(
-        list(x.values()), [big - penalties[key] for key in x]))
+        list(x.values()) + over_vars, [big - penalties[key] for key in x] + over_costs))
 
     # ---- solve ----------------------------------------------------------
     solver = cp_model.CpSolver()
@@ -200,12 +239,19 @@ def solve(
     else:
         result_status = "optimal" if proven else "feasible"
 
+    broken = rule_violations(problem, placements)
+    rules = [{"id": r.id, "name": r.name, "hard": r.hard, "broken": broken[r.id],
+              "cost": 0 if r.hard else r.weight * broken[r.id]} for r in problem.rules]
+
     return SolveResult(
         status=result_status,
         placements=placements,
         unscheduled=unscheduled,
         class_count=class_count,
-        soft_score=sum(p.penalty for p in placements),
+        # Soft time rules are inside each placement's penalty; set rules are not.
+        soft_score=sum(p.penalty for p in placements) + sum(
+            r["cost"] for r, rule in zip(rules, problem.rules) if rule.kind in SET_KINDS),
+        rules=rules,
         optimality_gap=0.0 if proven else _gap(solver),
         solve_seconds=elapsed,
         num_variables=len(x),
@@ -214,6 +260,29 @@ def solve(
         message=(f"{len(unscheduled)} of {class_count} classes could not be scheduled."
                  if unscheduled else None),
     )
+
+
+def rule_violations(problem: Problem, placements: List[Placement]) -> Dict[int, int]:
+    """rule id -> how many times this schedule breaks it, counted from the
+    placements alone (no solver values): a time rule once per class in a wrong
+    time, a course-set rule once per class beyond the first on a day or hour."""
+    slots = {s.id: s for s in problem.slots}
+    rooms = {r.id: r for r in problem.rooms}
+    courses = {c.id: c for c in problem.courses}
+    placed = [(courses[p.course_id], rooms[p.room_id],
+               problem.block(slots[p.slot_id], p.duration_hours)) for p in placements]
+    out = {}
+    for rule in problem.rules:
+        if rule.kind in TIME_KINDS:
+            out[rule.id] = sum(1 for c, r, block in placed if rule.breaks(c, r, block))
+        else:
+            seen: Dict[int, int] = {}
+            for c, _, block in placed:
+                if c.id in rule.ids:
+                    for key in rule.keys(block):
+                        seen[key] = seen.get(key, 0) + 1
+            out[rule.id] = sum(n - 1 for n in seen.values())
+    return out
 
 
 def _number_classes(chosen, blocks, penalties, courses) -> List[Placement]:

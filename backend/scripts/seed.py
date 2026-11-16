@@ -197,7 +197,7 @@ def clear(session):
     session.execute(db.text("""
         TRUNCATE course_assignment, course_equipment_requirement, course_instructor,
                  instructor_availability, room_equipment, course, schedule,
-                 room, instructor, equipment, time_slot, constraint_config
+                 room, instructor, equipment, time_slot, constraint_config, rule
         RESTART IDENTITY CASCADE
     """))
     session.commit()

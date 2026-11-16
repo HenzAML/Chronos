@@ -10,12 +10,16 @@ Two kinds of reason:
 
 Contention reasons describe what blocks the class in *this* schedule. They do
 not prove which single change would fix it - that needs a what-if re-solve.
+
+The coordinator's own hard rules (problem.rules) appear in both kinds: "rule"
+when they leave the class no room and time at all, "rule_contention" when the
+times left are held by classes a rule keeps it apart from.
 """
 
 from dataclasses import dataclass, field
 from typing import Dict, List
 
-from app.solver.problem import Problem, Slot, SolverCourse, Toggles
+from app.solver.problem import SET_KINDS, TIME_KINDS, Problem, Slot, SolverCourse, Toggles
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MAX_NAMED = 4       # blockers spelled out in a message; the rest are counted
@@ -52,16 +56,44 @@ def _label(c: SolverCourse, class_index: int) -> str:
     return c.code if c.classes_per_week == 1 else f"{c.code} class {class_index}"
 
 
+def _rule_names(rules) -> str:
+    names = [f'"{r.name}"' for r in rules]
+    return ("the rule " if len(names) == 1 else "the rules ") + " and ".join(names)
+
+
+def restricting(problem: Problem, course: SolverCourse, rooms, blocks):
+    """The hard rules that limit this course: (time rules that remove at least
+    one of its room-and-time options, course-set rules it is part of)."""
+    hard = [r for r in problem.rules if r.hard]
+    time = [r for r in hard if r.kind in TIME_KINDS
+            and any(r.breaks(course, room, b) for room in rooms for b in blocks)]
+    known = {c.id for c in problem.courses}
+    sets = [r for r in hard if r.kind in SET_KINDS and course.id in r.ids
+            and len(r.ids & known) > 1]
+    return time, sets
+
+
 def explain(problem: Problem, toggles: Toggles, course: SolverCourse, class_index: int,
             options, placements, proven_optimal: bool) -> Unscheduled:
     """options = (rooms, blocks) the class could use; placements = the schedule."""
     rooms, blocks = options
-    if rooms and blocks:
+    time_rules, set_rules = restricting(problem, course, rooms, blocks)
+
+    def allowed(room, block):
+        return not any(r.breaks(course, room, block) for r in time_rules)
+
+    blockers = []
+    if rooms and blocks and not any(allowed(r, b) for r in rooms for b in blocks):
+        code, message = "rule", (
+            f"{_label(course, class_index)} cannot be placed: every room and time it "
+            f"could use is ruled out by {_rule_names(time_rules)}. Change the rule, "
+            f"make it a preference, or switch it off.")
+    elif rooms and blocks:
         code, message, blockers = _contention(
-            problem, toggles, course, class_index, rooms, blocks, placements, proven_optimal)
+            problem, toggles, course, class_index, rooms, blocks, placements,
+            proven_optimal, allowed, time_rules, set_rules)
     else:
         code, message = _structural(problem, toggles, course, class_index, rooms)
-        blockers = []
     return Unscheduled(
         course_id=course.id, course_code=course.code, course_name=course.name,
         class_index=class_index, code=code, message=message, blockers=blockers,
@@ -120,7 +152,8 @@ def _structural(problem, toggles, c, class_index, rooms):
         f"for {hours} hours in a row. Widen their availability or shorten the class.")
 
 
-def _contention(problem, toggles, c, class_index, rooms, blocks, placements, proven):
+def _contention(problem, toggles, c, class_index, rooms, blocks, placements, proven,
+                allowed, time_rules, set_rules):
     who = _label(c, class_index)
     insts = problem.instructors_of(c)
     name = _people(insts)
@@ -132,11 +165,17 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
     # Who holds each room-hour and instructor-hour in the schedule found.
     room_busy: Dict[tuple, object] = {}
     inst_busy: Dict[tuple, object] = {}
+    apart_busy: Dict[tuple, object] = {}    # (rule id, day or hour) -> a class to keep apart from
     own_days = set()
     for p in placements:
         start = slot_of[p.slot_id]
         if p.course_id == c.id:
             own_days.add(start.day)
+        else:
+            for rule in set_rules:
+                if p.course_id in rule.ids:
+                    for key in rule.keys(problem.block(start, p.duration_hours)):
+                        apart_busy[(rule.id, key)] = p
         for s in problem.block(start, p.duration_hours):
             room_busy[(p.room_id, s.id)] = p
             for iid in courses[p.course_id].instructor_ids:
@@ -159,21 +198,34 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
             seen[(kind, pid)] = p
             hits[(kind, pid)] = hits.get((kind, pid), 0) + 1
 
+    apart_rules = {}        # the set rules that actually blocked a time
     for block in blocks:
+        usable = [r for r in rooms if allowed(r, block)]
+        if not usable:      # ruled out by a time rule: named at the end of the message
+            continue
         teaching = {}
         if toggles.h3_instructor_conflict:
             for i in insts:
                 teaching.update(others(inst_busy, i.id, block))
+        apart = {}
+        for rule in set_rules:
+            for key in rule.keys(block):
+                if (p := apart_busy.get((rule.id, key))) is not None:
+                    apart[id(p)] = p
+                    apart_rules[rule.id] = rule
         same_day = block[0].day in own_days
         if same_day:
             time_kinds.add("same_course_day")
         if teaching:
             time_kinds.add("instructor")
             record("instructor", teaching)
-        if same_day or teaching:
+        if apart:
+            time_kinds.add("rule")
+            record("rule", apart)
+        if same_day or teaching or apart:
             continue
         room_only_blocks += 1
-        for r in rooms:
+        for r in usable:
             holding = others(room_busy, r.id, block) if toggles.h2_room_conflict else {}
             if holding:
                 record("room", holding)
@@ -216,22 +268,34 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
             f"before placing it. Raise the solver time limit and generate again."
         ), blockers
 
+    # Time rules took some options away without being the whole reason.
+    narrowed = (f" T{_rule_names(time_rules)[1:]} also "
+                f"rule{'s' if len(time_rules) == 1 else ''} out some of its times."
+                if time_rules else "")
+    apart_names = _rule_names(apart_rules.values()) if apart_rules else ""
+
     if kinds == {"same_course_day"}:
         return "same_course_day", (
             f"{who} must be on a different day from the course's other class, and "
             f"{name} {has} no free time for it on another day. Widen their "
-            f"availability to a second day."), blockers
+            f"availability to a second day." + narrowed), blockers
     if kinds == {"room"}:
         return "room_contention", (
             f"{who} needs {need} for {c.expected_students} students. {fits}, but "
             f"whenever {name} {is_} available they are taken by: {listed('room')}. "
             f"Free one of these rooms, add a suitable room, or widen "
-            f"{name}'s availability."), blockers
+            f"{name}'s availability." + narrowed), blockers
     if kinds == {"instructor"}:
         return "instructor_contention", (
             f"{who} needs {need}, but {name} {is_} already teaching in every window "
             f"that fits: {listed('instructor')}. Widen their availability or assign "
-            f"another instructor."), blockers
+            f"another instructor." + narrowed), blockers
+    if kinds == {"rule"}:
+        return "rule_contention", (
+            f"{who} needs {need}, but every time {name} could teach it is closed by "
+            f"{apart_names}, which keep{'s' if len(apart_rules) == 1 else ''} it apart "
+            f"from: {listed('rule')}. Change the rule or make it a preference."
+            + narrowed), blockers
 
     parts = []
     if "room" in kinds:
@@ -240,7 +304,10 @@ def _contention(problem, toggles, c, class_index, rooms, blocks, placements, pro
         parts.append(f"{name} {is_} teaching {listed('instructor')}")
     if "same_course_day" in kinds:
         parts.append("the course's other class is already on that day")
+    if "rule" in kinds:
+        parts.append(f"{apart_names} keep{'s' if len(apart_rules) == 1 else ''} it "
+                     f"apart from {listed('rule')}")
     return "contention", (
         f"{who} needs {need} for {c.expected_students} students. {fits}, but in "
-        f"every window {name} could teach it, " + "; or ".join(parts) + "."
+        f"every window {name} could teach it, " + "; or ".join(parts) + "." + narrowed
     ), blockers

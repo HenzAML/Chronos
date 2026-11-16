@@ -1,7 +1,7 @@
 """Hand-built solver instances. No database."""
 
 from app.solver.problem import (
-    Problem, Slot, SolverCourse, SolverInstructor, SolverRoom, Teacher,
+    Problem, Rule, Slot, SolverCourse, SolverInstructor, SolverRoom, Teacher,
 )
 
 
@@ -46,9 +46,19 @@ def course(id, code=None, instructor_id=1, students=30, duration=1, per_week=1,
     )
 
 
-def problem(courses, rooms, slots, instructors, equipment_names=None):
+def rule(id, kind, slots=(), ids=(), target="all", hard=True, weight=5, name=None):
+    """slots: Slot objects (time kinds). ids: who it applies to, or the courses
+    to keep apart (set kinds, where target is always "course")."""
+    if kind in ("different_days", "no_overlap"):
+        target = "course"
+    return Rule(id=id, name=name or f"Rule {id}", kind=kind, hard=hard, weight=weight,
+                target=target, ids=frozenset(ids),
+                slot_ids=frozenset(s.id for s in slots))
+
+
+def problem(courses, rooms, slots, instructors, equipment_names=None, rules=()):
     return Problem(
         courses=list(courses), instructors={i.id: i for i in instructors},
         rooms=list(rooms), slots=list(slots),
-        equipment_names=equipment_names or {},
+        equipment_names=equipment_names or {}, rules=list(rules),
     )

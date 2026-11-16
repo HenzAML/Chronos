@@ -10,3 +10,6 @@ class Config:
     # keys. SUPABASE_JWT_SECRET (HS256) replaces that when set: the browser tests.
     SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_URL")
     SUPABASE_JWT_SECRET = os.environ.get("SUPABASE_JWT_SECRET")
+    # AI wording for the rule check (app/ai.py). Without a key the check still works.
+    OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+    OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL") or "anthropic/claude-haiku-5.5"

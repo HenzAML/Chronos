@@ -1,6 +1,7 @@
 import type {
   ChangeRequest, ConstraintConfig, Course, CourseInput, CourseMatches, Equipment, Fix, Grid,
-  Instructor, Me, MyCourse, Preferences, Role, Room, RoomInput, Schedule, TimeSlot,
+  Instructor, Me, MyCourse, Preferences, Role, Room, RoomInput, Rule, RuleCheck, RuleDraft,
+  Schedule, TimeSlot,
 } from '../types'
 import { accessToken } from './supabase'
 
@@ -135,6 +136,14 @@ export const api = {
   constraints: {
     get: () => get<ConstraintConfig>('/constraints'),
     update: (b: Partial<ConstraintConfig>) => put<ConstraintConfig>('/constraints', b),
+  },
+
+  rules: {
+    list: () => get<Rule[]>('/rules'),
+    create: (b: RuleDraft) => post<Rule>('/rules', b),
+    update: (id: number, b: RuleDraft | { enabled: boolean }) => patch<Rule>(`/rules/${id}`, b),
+    remove: (id: number) => del(`/rules/${id}`),
+    check: (b: RuleDraft) => post<RuleCheck>('/rules/check', b),
   },
 
   schedules: {

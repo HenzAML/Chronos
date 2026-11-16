@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { useAsync } from '../components/useAsync'
 import { ErrorBox, Spinner } from '../components/ui'
 import type { ConstraintConfig, Schedule } from '../types'
+import RulesPanel from './Rules'
 
 const HARD = [
   { key: 'enable_h2_room_conflict', code: 'H2', label: 'No room double-booking' },
@@ -120,6 +121,8 @@ export default function Constraints() {
           ))}
         </div>
       </section>
+
+      <RulesPanel />
 
       <section className="panel">
         <h2>Solver</h2>

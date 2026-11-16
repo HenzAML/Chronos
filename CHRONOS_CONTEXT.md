@@ -88,6 +88,7 @@ with reason `no_instructor`.
 | `ConstraintConfig` | singleton (id=1) backing the Constraints page: H2–H6 toggles, w1–w4, solver time limit |
 | `User` (`app_user`) | a login: `auth_id` (Supabase Auth user), email, name, phone, `role` (`instructor` / `coordinator`), `instructor_id`, `claim_instructor_id` (existing record waiting for a coordinator to confirm) |
 | `CourseChangeRequest` | an instructor's edit of a course, `pending` / `approved` / `rejected` |
+| `Rule` | a coordinator's own constraint: `kind`, `hard` or soft with `weight`, `enabled`, `target` + `ids`, `slot_ids` |
 
 **Room capability flags** (multi-label — a room may support several):
 `supports_lecture`, `supports_lab`, `supports_group`, `supports_seminar`, `supports_meeting`
@@ -117,6 +118,8 @@ with reason `no_instructor`.
   `PATCH /me/courses/:id` (edit → change request)
 - Coordinator: `/users` (role, claim), `/change-requests` (approve / reject)
 - `GET /courses/similar?code=&name=` — duplicate check for forms
+- Coordinator: `/rules` (list, create, edit, on/off, delete) and `POST /rules/check`
+  (solves without and with a draft rule, saves nothing, adds AI wording)
 
 ## Frontend Pages
 - **Dashboard** — stats overview, recent schedules, Generate button
@@ -142,6 +145,17 @@ verifies the access token on every `/api` request (`backend/app/auth.py`) and ke
 `backend/scripts/make_coordinator.py <email>`; after that coordinators promote on the Users
 page. Emails are not confirmed, so an account whose email matches an existing instructor
 record waits for a coordinator before it takes the record over.
+
+**Custom rules** (`backend/app/api/rules.py`, solver side in `solver/problem.py` `Rule`):
+coordinators add their own constraints on the Constraints page. Four kinds: `forbid_times`
+and `only_times` (for all classes or chosen courses, instructors, rooms, session types),
+`different_days` and `no_overlap` (for a set of courses). Each is hard ("must") or soft
+("prefer", weight 0-100). Hard time rules prune options; soft ones add to the penalty;
+course-set rules are one at-most-one (hard) or one counter (soft) per day or hour. A class a
+hard rule leaves out gets reason `rule` or `rule_contention`, and "Switch off the rule" is a
+verified fix. "Check this rule" runs the solver twice and OpenRouter (`backend/app/ai.py`,
+`OPENROUTER_API_KEY`) only words the result. Design:
+`docs/superpowers/specs/2026-11-16-custom-rules-design.md`.
 
 **Duplicate courses** (`backend/app/duplicates.py`): the same code after dropping case,
 spaces and punctuation (`CSC499` = `csc-499`) is refused, by the API and by a unique index.

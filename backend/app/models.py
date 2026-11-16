@@ -369,6 +369,34 @@ class ConstraintConfig(db.Model):
         return cfg
 
 
+RULE_KINDS = ("forbid_times", "only_times", "different_days", "no_overlap")
+RULE_TARGETS = ("all", "course", "instructor", "room", "session_type")
+
+
+class Rule(db.Model):
+    """A coordinator's own constraint. The solver reads it through
+    app/solver/problem.py (Rule dataclass), which says what each kind means."""
+
+    __tablename__ = "rule"
+    __table_args__ = (
+        db.CheckConstraint(f"kind in {RULE_KINDS}", name="ck_rule_kind"),
+        db.CheckConstraint(f"target in {RULE_TARGETS}", name="ck_rule_target"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    kind = db.Column(db.String(20), nullable=False)
+    hard = db.Column(db.Boolean, nullable=False, default=True)
+    weight = db.Column(db.Integer, nullable=False, default=5)   # soft rules only
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    target = db.Column(db.String(20), nullable=False, default="all")
+    # Plain lists, not foreign keys: a deleted course or slot just drops out.
+    ids = db.Column(db.JSON, nullable=False, default=list)      # ids, or session type names
+    slot_ids = db.Column(db.JSON, nullable=False, default=list)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           server_default=db.func.now())
+
+
 class Schedule(db.Model):
     __tablename__ = "schedule"
     __table_args__ = (
