@@ -139,7 +139,10 @@ with reason `no_instructor`.
 - **Instructor** — own profile, availability, courses and per-course preferences; reads the
   catalogue and the timetable. Course edits need a coordinator's approval; never deletes.
 
-Sign-in is Supabase Auth (email + password, `@supabase/supabase-js` in the frontend). Flask
+Sign-in is Supabase Auth (email + password, `@supabase/supabase-js` in the frontend) when
+`VITE_SUPABASE_URL` is set. Without it (the Docker install in `README.md`), Flask itself
+answers the same endpoints under `/api/auth/v1` (`backend/app/api/local_auth.py`, table
+`local_account`), so the website is identical in both setups. Flask
 verifies the access token on every `/api` request (`backend/app/auth.py`) and keeps roles in
 `app_user`. Anyone can sign up and becomes an instructor. The first coordinator is made with
 `backend/scripts/make_coordinator.py <email>`; after that coordinators promote on the Users

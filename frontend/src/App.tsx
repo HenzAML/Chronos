@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { supabase } from './api/supabase'
 import { AuthProvider, signOut, useAuth } from './auth'
 import Layout from './components/Layout'
 import type { NavItem } from './components/Layout'
@@ -42,14 +41,6 @@ const notFound = <Route path="*" element={<div className="state">Page not found.
 function Screens() {
   const { session, me, error, loading, reload } = useAuth()
 
-  if (!supabase) {
-    return (
-      <Notice title="Sign-in is not set up">
-        Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_KEY</code> (the
-        project's publishable key) to <code>.env</code>, then restart <code>npm run dev</code>.
-      </Notice>
-    )
-  }
   if (session === undefined) return <Spinner />
   if (!session) return <Login />
   if (!me) {
@@ -108,7 +99,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
         <img className="auth-mascot" src="/chronos-mascot.svg" alt="" />
         <h1>{title}</h1>
         <div>{children}</div>
-        {supabase && <button className="link-btn" onClick={signOut}>Sign out</button>}
+        <button className="link-btn" onClick={signOut}>Sign out</button>
       </div>
     </div>
   )

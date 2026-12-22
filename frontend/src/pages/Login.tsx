@@ -14,7 +14,6 @@ export default function Login() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!supabase) return
     setBusy(true); setError(null); setNotice('')
     const { email, password } = form
     const res = mode === 'in'

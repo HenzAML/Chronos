@@ -19,11 +19,9 @@ interface Auth {
 const Ctx = createContext<Auth | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null | undefined>(
-    supabase ? undefined : null)
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
 
   useEffect(() => {
-    if (!supabase) return
     // Fires once with the stored session, then on every sign-in and sign-out.
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
     return () => data.subscription.unsubscribe()
@@ -57,4 +55,4 @@ export function useMe() {
   return me
 }
 
-export const signOut = () => { void supabase?.auth.signOut() }
+export const signOut = () => { void supabase.auth.signOut() }

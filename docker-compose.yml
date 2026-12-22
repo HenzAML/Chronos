@@ -1,5 +1,6 @@
-# Local Postgres for Chronos. Works the same on Windows, macOS and Linux.
-#   docker compose up -d
+# Chronos in Docker. Works the same on Windows, macOS and Linux.
+#   docker compose up -d --build    everything: http://localhost:8080
+#   docker compose up -d db         only Postgres (developers, tests)
 services:
   db:
     image: postgres:16
@@ -11,6 +12,36 @@ services:
       - "5432:5432"
     volumes:
       - chronos-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronos"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: backend
+    env_file:
+      - path: .env          # optional: only for Supabase sign-in or the AI features
+        required: false
+    environment:
+      # Always the database above, whatever DATABASE_URL says in .env.
+      DATABASE_URL: postgresql://chronos:chronos@db:5432/chronos
+    volumes:
+      - chronos-secret:/app/instance    # the secret that signs sign-in tokens
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: frontend
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_KEY: ${VITE_SUPABASE_KEY:-}
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
 
 volumes:
   chronos-db:
+  chronos-secret:

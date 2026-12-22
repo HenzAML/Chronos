@@ -79,6 +79,7 @@ def _user_for(claims):
 def guard():
     """before_request for the whole app."""
     if (not request.path.startswith("/api/") or request.path == "/api/health"
+            or request.path.startswith("/api/auth/")    # signing in: api/local_auth.py
             or request.method == "OPTIONS"):
         return
     header = request.headers.get("Authorization", "")

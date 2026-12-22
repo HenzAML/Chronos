@@ -170,8 +170,20 @@ class InstructorAvailability(db.Model):
 ROLES = ("instructor", "coordinator")
 
 
+class LocalAccount(db.Model):
+    """Email and password of an account when there is no Supabase project
+    (api/local_auth.py). What Supabase Auth would hold; User holds the role."""
+
+    __tablename__ = "local_account"
+
+    id = db.Column(db.String(36), primary_key=True)     # the token "sub"
+    email = db.Column(db.String(200), nullable=False, unique=True)     # lower case
+    password_hash = db.Column(db.String(255), nullable=False)
+    user_metadata = db.Column(db.JSON, nullable=False, default=dict)   # name, phone
+
+
 class User(db.Model):
-    """A login. Supabase Auth holds the password; this row holds the role."""
+    """A login. Supabase Auth (or LocalAccount) holds the password; this row holds the role."""
 
     __tablename__ = "app_user"
     __table_args__ = (

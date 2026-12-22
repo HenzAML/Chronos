@@ -1,14 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const key = import.meta.env.VITE_SUPABASE_KEY as string | undefined
-
 /** Sign-in only: the data goes through the Flask API, never through Supabase.
- *  null until VITE_SUPABASE_URL and VITE_SUPABASE_KEY are set in .env. */
-export const supabase = url && key
-  ? createClient(url, key, { auth: { storageKey: 'chronos-auth' } })
-  : null
+ *  Without VITE_SUPABASE_URL and VITE_SUPABASE_KEY in .env, sign-in goes to Chronos's
+ *  own accounts (backend/app/api/local_auth.py), which answer like Supabase Auth. */
+export const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL || `${window.location.origin}/api`,
+  import.meta.env.VITE_SUPABASE_KEY || 'local',
+  { auth: { storageKey: 'chronos-auth' } },
+)
 
 export async function accessToken() {
-  return (await supabase?.auth.getSession())?.data.session?.access_token
+  return (await supabase.auth.getSession()).data.session?.access_token
 }
