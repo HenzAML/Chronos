@@ -41,6 +41,17 @@ export default function Dashboard() {
     }
   }
 
+  // shortcut: one fixed week; a time-slot editor when someone needs other days or hours.
+  async function createWeek() {
+    setRunError(null)
+    try {
+      await api.timeslots.generate({ days: 5, start_hour: 8, end_hour: 17 })
+      reload()
+    } catch (e) {
+      setRunError(e)
+    }
+  }
+
   if (loading) return <Spinner />
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return null
@@ -65,7 +76,17 @@ export default function Dashboard() {
       </header>
 
       {runError && <ErrorBox error={runError} />}
-      {lastRun && <RunResult schedule={lastRun} onView={() => nav('/timetable')} />}
+      {slots.length === 0 && (
+        <div className="alert alert-warn">
+          <div className="run-head">
+            <strong>No time slots yet: nothing can be scheduled without them.</strong>
+            <button className="btn btn-sm" onClick={createWeek}>
+              Create Monday to Friday, 08:00 to 17:00
+            </button>
+          </div>
+        </div>
+      )}
+      {lastRun &&<RunResult schedule={lastRun} onView={() => nav('/timetable')} />}
 
       <section className="tiles">
         <Tile label="Courses" value={courses.length} to="/courses" nav={nav} />

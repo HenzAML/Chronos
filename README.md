@@ -41,7 +41,7 @@ docker compose ps
 You should see three services, `db`, `api` and `web`, all "Up". The API creates the
 database tables by itself when it starts. No settings file is needed.
 
-### 3. Load the sample data
+### 3. Load the sample data (optional)
 
 ```bash
 docker compose exec api python scripts/seed.py --reset --conflict
@@ -52,7 +52,8 @@ the courses (`DEMO9xx`) are made so that they cannot all fit, to show how Chrono
 problems.
 
 **Warning:** `--reset` empties the timetable data first and turns every coordinator back
-into an instructor. Skip this step to start with an empty system and enter your own data.
+into an instructor. Skip this step to start with an empty system and enter your own data:
+see [Starting empty](#starting-empty).
 
 ### 4. Create the first coordinator
 
@@ -71,12 +72,27 @@ Later coordinators are promoted on the **Users** page; this command is only for 
 
 ## Use it
 
-1. On the **Dashboard**, press **Generate schedule**. With the sample data it finishes in a
-   few seconds and places 86 of 93 classes.
+With the sample data:
+
+1. On the **Dashboard**, press **Generate schedule**. It finishes in a few seconds and
+   places 86 of 93 classes.
 2. The 7 classes left out are listed, each with the reason.
 3. Press **Find fixes** to get changes that Chronos has checked with a real solver run.
 4. Press **Open timetable** to see the weekly grid.
 5. **Courses**, **Instructors**, **Rooms** and **Constraints** hold the data and the rules.
+
+### Starting empty
+
+If you skipped step 3, enter your own data first:
+
+1. On the **Dashboard**, press **Create Monday to Friday, 08:00 to 17:00** to make the
+   week's time slots.
+2. On **Rooms**, press **New room** and give it a code and a capacity.
+3. On **Instructors**, press **New instructor**, give a name, and tick when they can teach.
+   A day's name ticks the whole day.
+4. On **Courses**, press **New course** and give it a code, a name, the class length, the
+   classes per week and its instructor.
+5. Back on the **Dashboard**, press **Generate schedule**, then **Open timetable**.
 
 Instructors sign up the same way and get their own screens: profile, availability and
 courses.
